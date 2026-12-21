@@ -4,7 +4,7 @@ services:
     runtime: node
     plan: free
     region: singapore
-    buildCommand: npm install --include=dev && npm run build
+    buildCommand: npm install --include=dev --no-audit --no-fund && npm run build
     startCommand: npm start
     healthCheckPath: /api/coop/health
     autoDeploy: true
@@ -12,4 +12,4 @@ services:
       - key: NODE_ENV
         value: production
       - key: NODE_VERSION
-        value: 22.18.0
+        value: "22"
