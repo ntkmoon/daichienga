@@ -1,0 +1,6 @@
+{
+  "name": "Chicken Revolution: Warrior",
+  "description": "Game đối kháng beat 'em up 2D qua 128 màn giải đấu và đấu trường vô tận cùng chú gà chiến binh.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
