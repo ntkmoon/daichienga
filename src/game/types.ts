@@ -160,13 +160,32 @@ export type ArsenalWeaponCategory =
 
 export type ArsenalRarity = 'common' | 'rare' | 'epic' | 'legendary';
 
+export interface WeaponShaftSpec {
+  midUrl: string;
+  endUrl: string;
+  sockX: number; // 0..1 horizontal attach point on head sprite
+  sockY: number; // 0..1 vertical attach point on head sprite
+  midMinX: number; // px from left edge of mid sprite to painted start
+  midMidY: number; // px vertical center of painted mid shaft bar
+  midSeamR: number; // px horizontal seam coordinate at right diagonal cut of mid
+  endSeamL: number; // px horizontal seam coordinate at left diagonal cut of end
+  endMaxX: number; // px rightmost painted coordinate of end sprite
+  endMidY: number; // px vertical center of painted end shaft bar
+  grip: number; // 0..1 along combined shaft (0=head socket, 1=pommel end) where the hand grips
+  /** Horizontal stretch multiplier for mid+end shaft segments (elongates short spear shafts cleanly). */
+  shaftLenScale?: number;
+  /** Normalized head target height so every spear family shares crisp, uniform shaft thickness. */
+  normalizedTargetH?: number;
+}
+
 export interface ArsenalWeaponDef {
   id: string;
   name: string;
   category: ArsenalWeaponCategory;
   rarity: ArsenalRarity;
   spriteUrl: string;
-  isHeadOnly?: boolean; // true for axes, hammers, spearheads that need a drawn shaft
+  isHeadOnly?: boolean; // true for axes, hammers, spearheads composed with companion shaft sprites
+  shaftSpec?: WeaponShaftSpec;
   shaftColor?: string;
   shaftTrimColor?: string;
   shaftLength?: number;

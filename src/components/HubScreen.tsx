@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowLeft, Infinity as InfinityIcon, Users } from 'lucide-react';
+import { Gamepad2, Infinity as InfinityIcon, Users } from 'lucide-react';
 import {
   COSTUME_MAP,
   COSTUMES,
@@ -40,35 +40,24 @@ export function HubScreen({
   onCloseToTitle,
 }: HubScreenProps) {
   const [selectedUpgrade, setSelectedUpgrade] = useState<UpgradeDef | null>(null);
-  const [showGiftModal, setShowGiftModal] = useState(false);
-  const [giftClaimedMessage, setGiftClaimedMessage] = useState<string | null>(null);
+  const [showModesModal, setShowModesModal] = useState(false);
 
   const equipped = COSTUME_MAP[saveData.equippedCostume] || COSTUMES[0];
 
-  const handleOpenGift = () => {
+  const handleOpenModes = () => {
     sound.dodge();
-    const todayKey = new Date().toISOString().slice(0, 10);
-    const lastClaim = localStorage.getItem('crw_daily_gift_date');
-    if (lastClaim !== todayKey) {
-      localStorage.setItem('crw_daily_gift_date', todayKey);
-      onClaimGift(350);
-      sound.stageClear();
-      setGiftClaimedMessage('Quà điểm danh hôm nay: +350 Vàng đã được cộng vào túi!');
-    } else {
-      setGiftClaimedMessage('Bạn đã nhận quà hôm nay rồi! Vào Đấu Trường Vô Tận để cày thêm vàng nhé.');
-    }
-    setShowGiftModal(true);
+    setShowModesModal(true);
   };
 
   return (
-    <div className="min-h-screen bg-[#0c1017] text-slate-100 flex flex-col items-center justify-center p-3 sm:p-6 relative overflow-hidden">
+    <div className="h-dvh overflow-hidden bg-[#0c1017] text-slate-100 flex flex-col items-center justify-center p-2 sm:p-3 relative">
       <img
         src={GAME_ASSETS.groundForest}
         alt=""
         className="absolute inset-0 w-full h-full object-cover opacity-20 blur-[2px] pointer-events-none"
       />
 
-      <div className="relative z-10 w-full max-w-[960px] space-y-2.5">
+      <div className="relative z-10 w-full max-w-[min(960px,calc((100dvh-24px)*1.5))]">
         {/* Authentic STAGE / UPGRADE STATUS Frame (bg_3_0d26f08c.png) matching video 0:07 */}
         <div className="relative w-full aspect-[480/320] select-none shadow-[0_24px_70px_rgba(0,0,0,0.85)] rounded-2xl overflow-hidden border-2 border-black">
           <img
@@ -96,7 +85,7 @@ export function HubScreen({
             title="Bấm để chọn màn 1–128"
           >
             <span
-              className="font-display text-3xl sm:text-5xl md:text-6xl font-black text-[#FACC15] leading-none tracking-tight"
+              className="font-display text-[clamp(1.75rem,5.5dvh,3.75rem)] font-black text-[#FACC15] leading-none tracking-tight"
               style={{
                 textShadow:
                   '0 3px 0 #000, -2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000, 2px 2px 0 #000, 0 5px 10px rgba(0,0,0,0.75)',
@@ -124,16 +113,16 @@ export function HubScreen({
             <img
               src={GAME_ASSETS.iconTapHint}
               alt="TAP"
-              className="absolute top-[4%] left-1/2 -translate-x-1/2 h-6 sm:h-8 md:h-9 w-auto object-contain pointer-events-none group-hover:scale-110 transition-transform drop-shadow"
+              className="absolute top-[4%] left-1/2 -translate-x-1/2 h-[14%] max-h-9 w-auto object-contain pointer-events-none group-hover:scale-110 transition-transform drop-shadow"
             />
-            <div className="mt-5 sm:mt-7">
+            <div className="w-[62%] max-w-[185px] aspect-square mt-[10%] flex items-center justify-center">
               <RoosterPreview
                 costume={equipped}
                 weaponDef={getEquippedWeaponDef(saveData.equippedWeaponId)}
                 helmetDef={getEquippedHelmetDef(saveData.equippedHelmetId)}
                 width={175}
                 height={175}
-                className="w-[105px] h-[105px] sm:w-[155px] sm:h-[155px] md:w-[185px] md:h-[185px]"
+                className="w-full h-full"
               />
             </div>
           </button>
@@ -208,12 +197,15 @@ export function HubScreen({
             aria-label="Shop Trang Phục"
           />
 
-          {/* Bottom GIFT button hotspot */}
+          {/* Bottom MODES button keeping original bg_3 frame border, showing only gamepad icon */}
           <button
-            onClick={handleOpenGift}
-            className="absolute bottom-[4%] left-[51%] w-[11.2%] h-[18%] cursor-pointer hover:bg-white/10 rounded-xl"
-            aria-label="Quà tặng"
-          />
+            onClick={handleOpenModes}
+            className="group absolute bottom-[5.8%] left-[52.1%] w-[9.5%] h-[14.2%] cursor-pointer rounded-[8px] bg-gradient-to-b from-[#0d3046] to-[#061826] hover:brightness-125 active:scale-95 transition-all flex items-center justify-center"
+            aria-label="Chọn chế độ chơi"
+            title="Đấu Trường Vô Tận & Co-op"
+          >
+            <Gamepad2 className="w-[64%] h-[64%] text-amber-300 drop-shadow-[0_2px_0_rgba(0,0,0,0.9)] group-hover:scale-110 transition-transform" />
+          </button>
 
           {/* Bottom BATTLE green button hotspot */}
           <button
@@ -224,42 +216,6 @@ export function HubScreen({
             className="absolute bottom-[4%] left-[64.5%] w-[32%] h-[17.5%] cursor-pointer hover:bg-white/10 rounded-xl"
             aria-label="Chọn màn Battle"
           />
-        </div>
-
-        {/* Slim footer links outside the game frame */}
-        <div className="flex flex-wrap items-center justify-center gap-3 text-xs text-slate-300">
-          <button
-            onClick={onCloseToTitle}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900/75 hover:bg-slate-800 border border-slate-700/80 transition-colors cursor-pointer"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            Màn hình chính
-          </button>
-          <button
-            onClick={onStartEndless}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-950/75 hover:bg-sky-900/80 border border-sky-500/50 text-sky-200 font-bold transition-colors cursor-pointer"
-          >
-            <InfinityIcon className="w-3.5 h-3.5" />
-            Đấu Trường Vô Tận
-          </button>
-          <button
-            onClick={() => {
-              sound.dodge();
-              onOpenCoop();
-            }}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-950/80 hover:bg-emerald-900/80 border border-emerald-400/60 text-emerald-200 font-bold transition-colors cursor-pointer"
-          >
-            <Users className="w-3.5 h-3.5" />
-            Co-op (2–4)
-          </button>
-          <button
-            onClick={handleOpenGift}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-950/65 hover:bg-amber-900/70 border border-amber-400/50 text-amber-200 font-bold transition-colors cursor-pointer"
-          >
-            <img src={GAME_ASSETS.goldCoin} alt="" className="w-3.5 h-3.5 object-contain" />
-            Quà Vàng
-          </button>
-          <span className="text-slate-500 hidden sm:inline">· {equipped.name}</span>
         </div>
       </div>
 
@@ -349,31 +305,81 @@ export function HubScreen({
         </div>
       )}
 
-      {/* Authentic GIFT / OK Modal (bg_8_cb01964f.png) */}
-      {showGiftModal && (
-        <div className="fixed inset-0 z-40 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="relative w-full max-w-[360px] aspect-[280/150] select-none">
+      {/* Modes Modal using user's authentic blueBoxFrame (bg_15_2ad47ec1.png) */}
+      {showModesModal && (
+        <div
+          className="fixed inset-0 z-40 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => {
+            sound.dodge();
+            setShowModesModal(false);
+          }}
+        >
+          <div
+            className="relative w-full max-w-[400px] aspect-[320/240] select-none"
+            onClick={(e) => e.stopPropagation()}
+          >
             <img
-              src={GAME_ASSETS.okDialogFrame}
-              alt="Gift Notification"
+              src={GAME_ASSETS.blueBoxFrame}
+              alt="Chọn chế độ chơi"
               className="w-full h-full object-fill block rounded-2xl shadow-2xl"
             />
-            <div className="absolute top-[13%] left-[8%] w-[16%] h-[32%] flex items-center justify-center pointer-events-none">
-              <img src={GAME_ASSETS.goldCoin} alt="G" className="w-10 h-10 object-contain drop-shadow" />
-            </div>
-            <div className="absolute top-[11%] left-[29%] right-[7%] h-[40%] flex items-center justify-center text-center px-2 pointer-events-none">
-              <span className="text-xs font-bold text-white leading-snug">
-                {giftClaimedMessage}
-              </span>
-            </div>
+
             <button
               onClick={() => {
                 sound.dodge();
-                setShowGiftModal(false);
+                setShowModesModal(false);
               }}
-              className="absolute bottom-[7%] left-[27%] w-[46%] h-[32%] cursor-pointer hover:bg-white/10 rounded-xl"
-              aria-label="OK"
-            />
+              className="absolute -top-2.5 -right-2.5 w-8 h-8 rounded-full bg-slate-900 border border-slate-700 flex items-center justify-center hover:scale-105 transition-transform cursor-pointer z-20"
+              aria-label="Đóng"
+            >
+              <img src={GAME_ASSETS.btnCloseGrayX} alt="X" className="w-4 h-4 object-contain pointer-events-none" />
+            </button>
+
+            {/* Inner dark box content area matching bg_15_2ad47ec1.png */}
+            <div className="absolute top-[10%] left-[10%] right-[10%] bottom-[31%] flex flex-col justify-center gap-2.5">
+              <button
+                onClick={() => {
+                  sound.dodge();
+                  setShowModesModal(false);
+                  onStartEndless();
+                }}
+                className="group w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl bg-sky-950/85 hover:bg-sky-900/90 border border-sky-400/50 hover:border-sky-300 text-left transition-all cursor-pointer active:scale-[0.99]"
+              >
+                <InfinityIcon className="w-6 h-6 text-sky-300 shrink-0 group-hover:scale-110 transition-transform" />
+                <div className="min-w-0 flex-1">
+                  <div className="font-display text-sm sm:text-base font-black text-sky-200 leading-tight">
+                    Đấu Trường Vô Tận
+                  </div>
+                  <div className="text-[11px] text-slate-300 leading-tight mt-0.5">
+                    Kỷ lục: {saveData.endlessBestKills} quái
+                  </div>
+                </div>
+              </button>
+
+              <button
+                onClick={() => {
+                  sound.dodge();
+                  setShowModesModal(false);
+                  onOpenCoop();
+                }}
+                className="group w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl bg-emerald-950/85 hover:bg-emerald-900/90 border border-emerald-400/50 hover:border-emerald-300 text-left transition-all cursor-pointer active:scale-[0.99]"
+              >
+                <Users className="w-6 h-6 text-emerald-300 shrink-0 group-hover:scale-110 transition-transform" />
+                <div className="min-w-0 flex-1">
+                  <div className="font-display text-sm sm:text-base font-black text-emerald-200 leading-tight">
+                    Co-op (2–4 Người)
+                  </div>
+                  <div className="text-[11px] text-slate-300 leading-tight mt-0.5">
+                    Chơi online cùng bạn bè
+                  </div>
+                </div>
+              </button>
+            </div>
+
+            {/* Bottom bar title inside bg_15_2ad47ec1.png */}
+            <div className="absolute bottom-[6%] left-[12%] right-[12%] h-[18%] flex items-center justify-center pointer-events-none">
+              <Gamepad2 className="w-6 h-6 text-amber-300 drop-shadow-[0_2px_0_rgba(0,0,0,0.85)]" />
+            </div>
           </div>
         </div>
       )}

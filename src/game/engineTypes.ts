@@ -41,6 +41,15 @@ export interface PlayerEntity {
   hurtSpriteTimer: number;
   healAuraTimer: number;
   tauntTimer: number;
+  skillAnimTimer?: number;
+  skillAnimDuration?: number;
+  skillAnimKind?: 'dash_thrust' | 'dash_slash' | 'slam' | 'roar' | 'throw' | 'cast' | 'wave';
+  dashSlashTimer?: number;
+  dashSlashDuration?: number;
+  dashSlashVx?: number;
+  dashSlashHitIds?: Set<number>;
+  dashSlashAccent?: string;
+  attackSwingIndex?: number;
 }
 
 export interface EnemyEntity {
@@ -69,6 +78,7 @@ export interface EnemyEntity {
   freezeTimer?: number;
   shockTimer?: number;
   burnTimer?: number;
+  burnTickTimer?: number;
   hurtSpriteTimer?: number;
   knockdownTimer?: number;
   // Specific archetype states
@@ -82,7 +92,7 @@ export interface EnemyEntity {
 
 export interface ProjectileEntity {
   id: number;
-  kind: 'bomb' | 'magic_orb' | 'shuriken_rain' | 'thrown_blade';
+  kind: 'bomb' | 'magic_orb' | 'shuriken_rain' | 'thrown_blade' | 'pierce_wave';
   fromPlayer: boolean;
   x: number;
   y: number;
@@ -105,6 +115,9 @@ export interface ProjectileEntity {
   knockback?: number;
   hitEnemyIds?: Set<number>;
   trail?: Array<{ x: number; y: number }>;
+  waveStyle?: 'spear' | 'sword' | 'heavy' | 'dagger';
+  projVisual?: 'blade' | 'arrow_blue' | 'arrow_red' | 'harpoon' | 'kunai';
+  element?: 'ice' | 'fire' | 'lightning' | 'wind' | 'arcane';
 }
 
 export interface TornadoEntity {
@@ -160,7 +173,10 @@ export type WeaponSlashStyle =
   | 'cyan_jaw'
   | 'red_jaw'
   | 'spin_dome'
-  | 'white_whip';
+  | 'white_whip'
+  | 'hammer_slam'
+  | 'axe_chop_blue'
+  | 'axe_chop_red';
 
 export interface SlashEffect {
   x: number;
@@ -168,6 +184,7 @@ export interface SlashEffect {
   facing: 1 | -1;
   isBlue: boolean;
   isSpin: boolean;
+  isHammerCircle?: boolean;
   weaponKind?: ActiveWeapon;
   accentColor?: string;
   vfxStyle?: WeaponSlashStyle;
@@ -241,7 +258,18 @@ export interface ArcanePillarEffect {
   x: number;
   y: number;
   scale: number;
-  kind: 'flame' | 'void_vortex';
+  kind: 'flame' | 'void_vortex' | 'frost_burst' | 'fire_column' | 'roar_wave';
+  life: number;
+  maxLife: number;
+}
+
+export interface PlayerAfterimage {
+  x: number;
+  y: number;
+  facing: 1 | -1;
+  spriteKey: NpcSpriteKey;
+  targetH: number;
+  color: string;
   life: number;
   maxLife: number;
 }
@@ -471,6 +499,7 @@ export interface ArenaRenderState {
   meteorDrops?: MeteorDropEffect[];
   stuckProjectiles?: GroundStuckProjectile[];
   rollingProps?: RollingPropEffect[];
+  afterimages?: PlayerAfterimage[];
   screenShake: number;
   tintColor: string;
   skyImage: HTMLImageElement | null;

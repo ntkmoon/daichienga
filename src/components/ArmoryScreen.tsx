@@ -20,6 +20,7 @@ import {
 import {
   ARSENAL_WEAPONS,
   getEquippedWeaponDef,
+  WEAPON_ARCHETYPE_PROFILES,
   WEAPON_CATEGORY_LABELS,
   WEAPON_RARITY_META,
 } from '../game/weapons';
@@ -207,6 +208,9 @@ export function ArmoryScreen({
                   </span>
                   <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300 text-[11px] font-bold">
                     {WEAPON_CATEGORY_LABELS[previewWeapon.category]}
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-amber-500/10 border border-amber-400/30 text-amber-200 text-[11px] font-semibold">
+                    {WEAPON_ARCHETYPE_PROFILES[previewWeapon.category].traitShort}
                   </span>
                   {previewEquipped && (
                     <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/60 text-emerald-300 text-[11px] font-extrabold inline-flex items-center gap-1">

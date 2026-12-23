@@ -809,7 +809,7 @@ export const WEAPON_SWAPS: Record<WeaponSwapId, WeaponSwapDef> = {
     reach: 128,
     yRange: 44,
     damageMult: 1.18,
-    speedMult: 0.92,
+    speedMult: 1.04,
     critBonus: 0.25,
     knockback: 145,
     hitsPerSwing: 1,
@@ -837,7 +837,7 @@ export const WEAPON_SWAPS: Record<WeaponSwapId, WeaponSwapDef> = {
     id: 'twinblade',
     name: 'Đổi Đao Phóng Đơn',
     shortName: 'Đao',
-    description: 'Chuyển vũ khí gốc thành Đao ném đơn tầm xa (phóng đao nhanh, găm trúng mục tiêu và tích Combo mượt).',
+    description: 'Chuyển vũ khí gốc thành Đao ném đơn tầm xa (phóng đao nhanh, xuyên qua nhiều mục tiêu và tích Combo mượt).',
     durationSec: 12,
     cooldownSec: 14,
     reach: 420,
@@ -984,7 +984,7 @@ export const UPGRADES: UpgradeDef[] = [
     key: 'hp',
     name: 'HP · Máu Tối Đa',
     description: 'Tăng mạnh sinh lực tối đa theo cấp số để trụ vững qua 128 màn đấu.',
-    maxLevel: 50,
+    maxLevel: 99,
     baseCost: 90,
     costGrowth: 1.18,
     formatValue: (lv) => `${(160 + lv * 55 + Math.round(lv * lv * 2.8)).toLocaleString('vi-VN')} HP`,
@@ -992,8 +992,8 @@ export const UPGRADES: UpgradeDef[] = [
   {
     key: 'attack',
     name: 'ATT · Sức Mạnh',
-    description: 'Tăng mạnh sát thương cơ bản cho mọi đòn đánh, tích lực xanh và kỹ năng vũ khí.',
-    maxLevel: 50,
+    description: 'Tăng mạnh sát thương cơ bản cho mọi đòn đánh và kỹ năng vũ khí.',
+    maxLevel: 99,
     baseCost: 110,
     costGrowth: 1.19,
     formatValue: (lv) => `${(26 + lv * 10 + Math.round(lv * lv * 0.55)).toLocaleString('vi-VN')} ATT`,
@@ -1001,38 +1001,38 @@ export const UPGRADES: UpgradeDef[] = [
   {
     key: 'crit',
     name: 'CRI · Chí Mạng',
-    description: 'Tăng tỉ lệ chí mạng (+3.2%/cấp) và sát thương chí mạng (+4%/cấp).',
-    maxLevel: 25,
+    description: 'Tăng tỉ lệ chí mạng (+1.6%/cấp) và sát thương chí mạng (+2%/cấp).',
+    maxLevel: 50,
     baseCost: 140,
     costGrowth: 1.24,
-    formatValue: (lv) => `${Math.round(8 + lv * 3.2)}% · ${(1.85 + lv * 0.04).toFixed(2)}x`,
+    formatValue: (lv) => `${(8 + lv * 1.6).toFixed(lv % 5 === 0 ? 0 : 1)}% · ${(1.85 + lv * 0.02).toFixed(2)}x`,
   },
   {
     key: 'speed',
     name: 'SPD · Tốc Độ',
     description: 'Tăng tốc độ di chuyển, né đòn và rút ngắn thời gian khựng sau cú chém.',
-    maxLevel: 25,
+    maxLevel: 50,
     baseCost: 120,
     costGrowth: 1.23,
-    formatValue: (lv) => `+${Math.round(lv * 4.5)}% SPD`,
+    formatValue: (lv) => `+${(lv * 2.25).toFixed(lv % 4 === 0 ? 0 : 2)}% SPD`,
   },
   {
     key: 'cooldown',
     name: 'COOL · Hồi Chiêu',
     description: 'Giảm thời gian chờ của mọi kỹ năng vũ khí và kỹ năng đổi vũ khí.',
-    maxLevel: 20,
+    maxLevel: 50,
     baseCost: 160,
     costGrowth: 1.26,
-    formatValue: (lv) => `-${Math.round(lv * 3.2)}% COOL`,
+    formatValue: (lv) => `-${(lv * 1.3).toFixed(lv % 10 === 0 ? 0 : 1)}% COOL`,
   },
   {
     key: 'goldLuck',
     name: 'GOLD · Thêm Vàng',
     description: 'Tăng mạnh lượng vàng rớt ra từ kẻ địch và thưởng hoàn thành màn.',
-    maxLevel: 30,
+    maxLevel: 50,
     baseCost: 120,
     costGrowth: 1.21,
-    formatValue: (lv) => `+${lv * 18}% GOLD`,
+    formatValue: (lv) => `+${lv * 11}% GOLD`,
   },
 ];
 
@@ -1077,7 +1077,9 @@ export function getStageConfig(stage: number): StageConfig {
   if (s >= 20) availableTypes.push('priest');
 
   const progressSteps = Math.max(0, s - 1);
-  const enemyHpScale = 1 + progressSteps * 0.14 + Math.pow(progressSteps / 32, 2.05) * 4.5;
+  const baseEnemyHpScale = 1 + progressSteps * 0.14 + Math.pow(progressSteps / 32, 2.05) * 4.5;
+  const lateGameHpMult = 1 + Math.pow(Math.max(0, s - 24) / 104, 1.55) * 2.25;
+  const enemyHpScale = baseEnemyHpScale * lateGameHpMult;
   const enemyDmgScale = 1 + progressSteps * 0.08 + Math.pow(progressSteps / 40, 1.8) * 1.9;
 
   const totalEnemies = Math.min(34, 8 + Math.floor(s * 0.22)) + (isBossStage ? 1 : 0);
@@ -1216,18 +1218,18 @@ export function computePlayerStats(save: PlayerSaveData) {
 
   const speedMultiplier = Math.max(
     0.85,
-    1 + save.upgrades.speed * 0.045 + weapon.speedBonusPct / 100 + helmet.speedBonusPct / 100
+    1 + save.upgrades.speed * 0.0225 + weapon.speedBonusPct / 100 + helmet.speedBonusPct / 100
   );
   const moveSpeed = 235 * speedMultiplier;
   const attackLockDuration = Math.max(
-    0.26,
-    0.48 - save.upgrades.speed * 0.006 - weapon.speedBonusPct * 0.003
+    0.36,
+    0.68 - save.upgrades.speed * 0.003 - weapon.speedBonusPct * 0.003
   );
 
-  const critRate = Math.min(0.90, 0.08 + save.upgrades.crit * 0.032 + weapon.critBonusPct / 100);
-  const critDamageMult = 1.85 + save.upgrades.crit * 0.04;
-  const cooldownReduction = Math.min(0.65, save.upgrades.cooldown * 0.032);
-  const goldMultiplier = 1 + save.upgrades.goldLuck * 0.18;
+  const critRate = Math.min(0.90, 0.08 + save.upgrades.crit * 0.016 + weapon.critBonusPct / 100);
+  const critDamageMult = 1.85 + save.upgrades.crit * 0.02;
+  const cooldownReduction = Math.min(0.65, save.upgrades.cooldown * 0.013);
+  const goldMultiplier = 1 + save.upgrades.goldLuck * 0.11;
   const armorReduction = Math.min(0.80, (costume.armorPct + helmet.armorPct) / 100);
   const blockChance = Math.min(0.65, helmet.blockChancePct / 100);
 

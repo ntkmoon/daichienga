@@ -5,6 +5,7 @@ import {
   useState,
 } from 'react';
 import {
+  Gamepad2,
   Play,
   Volume2,
   VolumeX,
@@ -29,7 +30,13 @@ import {
   NpcSpriteKey,
   WEAPON_SWAPS,
 } from '../game/constants';
-import { getAllArsenalSpriteEntries, getSwapWeaponDef, resolveWeaponSlashStyle } from '../game/weapons';
+import {
+  getAllArsenalSpriteEntries,
+  getSwapWeaponDef,
+  resolveEffectiveWeaponCategory,
+  resolveWeaponSlashStyle,
+  WEAPON_ARCHETYPE_PROFILES,
+} from '../game/weapons';
 import { getWeaponSkillDefs } from '../game/weaponSkills';
 import {
   ArcanePillarEffect,
@@ -52,6 +59,7 @@ import {
   ParachuteDropEffect,
   Particle,
   PickupEntity,
+  PlayerAfterimage,
   PlayerEntity,
   ProjectileEntity,
   RedShockwaveEffect,
@@ -72,6 +80,12 @@ import {
   CoopPickupSync,
   CoopRoomSnapshot,
 } from '../game/coopTypes';
+import {
+  hasConnectedGamepad,
+  pollGamepad,
+  resetGamepadState,
+  rumbleGamepad,
+} from '../game/gamepad';
 import { renderArenaFrame } from '../game/renderer';
 import { sound } from '../game/sound';
 import {
@@ -152,6 +166,9 @@ export function BattleArena({
   const [paused, setPaused] = useState(false);
   const pausedRef = useRef(false);
   pausedRef.current = paused;
+  const [gamepadConnected, setGamepadConnected] = useState<boolean>(() => hasConnectedGamepad());
+  const gamepadConnectedRef = useRef(gamepadConnected);
+  gamepadConnectedRef.current = gamepadConnected;
 
   const stats = computePlayerStats(saveData);
   const stageCfg = getStageConfig(stage);
@@ -192,6 +209,7 @@ export function BattleArena({
   // Mutable input refs for 60fps loop
   const keysRef = useRef<Record<string, boolean>>({});
   const dpadRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const gamepadAxisRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const joyPadRef = useRef<HTMLDivElement | null>(null);
   const joyKnobRef = useRef<HTMLImageElement | null>(null);
   const joyActivePointerRef = useRef<number | null>(null);
@@ -208,6 +226,17 @@ export function BattleArena({
   const handleRestart = useCallback(() => {
     onAbortToMenu();
   }, [onAbortToMenu]);
+
+  useEffect(() => {
+    const syncConnected = () => setGamepadConnected(hasConnectedGamepad());
+    window.addEventListener('gamepadconnected', syncConnected);
+    window.addEventListener('gamepaddisconnected', syncConnected);
+    syncConnected();
+    return () => {
+      window.removeEventListener('gamepadconnected', syncConnected);
+      window.removeEventListener('gamepaddisconnected', syncConnected);
+    };
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -429,6 +458,7 @@ export function BattleArena({
     let pendingPlayerSlash: {
       threshold: number;
       isBlue: boolean;
+      isHammerCircle?: boolean;
       weaponKind: 'default' | WeaponSwapId;
       accentColor: string;
       vfxStyle: WeaponSlashStyle;
@@ -470,6 +500,9 @@ export function BattleArena({
     const meteorDrops: (MeteorDropEffect & { impacted?: boolean; damage?: number; fromPlayer?: boolean })[] = [];
     const stuckProjectiles: GroundStuckProjectile[] = [];
     const rollingProps: RollingPropEffect[] = [];
+    const afterimages: PlayerAfterimage[] = [];
+    const delayedSkills: Array<{ timer: number; run: () => void }> = [];
+    let afterimageSpawnTimer = 0;
     let balloonDropTimer = 11.5;
     let arenaEventTimer = 9.5;
     let swingCounter = 0;
@@ -955,6 +988,7 @@ export function BattleArena({
         addText(player.x, player.y - 68, 'ĐỠ ĐÒN!', '#38BDF8', 14);
         addText(player.x, player.y - 48, `-${blockedDmg}`, '#93C5FD', 15);
         sound.dodge();
+        rumbleGamepad(0.25, 0.35, 80);
         const dir = player.x >= knockFromX ? 1 : -1;
         player.x = Math.max(ARENA_MIN_X, Math.min(ARENA_MAX_X, player.x + dir * 10));
         if (player.hp <= 0 && !finishCalledRef.current && playerDyingTimer <= 0 && !localDowned) {
@@ -990,6 +1024,7 @@ export function BattleArena({
       player.blueChargeMeter = Math.max(0, player.blueChargeMeter - 35);
       screenShake = 0.35;
       sound.playerHurt();
+      rumbleGamepad(0.6, 0.85, 150);
       addText(player.x, player.y - 48, `-${reduced}`, '#EF4444', 17);
       addParticles(player.x, player.y - 24, '#EF4444', 8, 120);
 
@@ -1108,9 +1143,10 @@ export function BattleArena({
       if (enemy.type !== 'boss') {
         enemy.hurtSpriteTimer = 0.16;
         const heavyHit =
-          isBlue ||
-          knockStrength >= 240 ||
-          (player.activeWeapon === 'greatsword' && Math.random() < 0.7);
+          knockStrength > 0 &&
+          (isBlue ||
+            knockStrength >= 240 ||
+            (player.activeWeapon === 'greatsword' && Math.random() < 0.7));
         if (heavyHit && enemy.hp > 0 && (enemy.knockdownTimer ?? 0) <= 0) {
           enemy.knockdownTimer = 1.15;
           enemy.windupTimer = 0;
@@ -1121,14 +1157,14 @@ export function BattleArena({
       if (knockStrength >= 220 && enemy.hp > 0) {
         addDustSplash(enemy.x, enemy.y, 0.92 * enemy.scale, 'skid', knockDirX >= 0 ? 1 : -1);
       }
-      // Crisp comic white starburst / radial hit ring on every melee impact (matches original trailer)
+      // Standard hit spark (no extra VFX for critical hits)
       addHitNova(
         enemy.x,
         enemy.y - 26 * enemy.scale,
-        enemy.scale * (isBlue ? 1.24 : isCrit ? 1.04 : 0.9),
-        isCrit || isBlue ? 1 : 2
+        enemy.scale * (isBlue ? 1.24 : 0.9),
+        isBlue ? 1 : 2
       );
-      if (isCrit || isBlue || player.activeWeapon === 'greatsword') {
+      if (isBlue || player.activeWeapon === 'greatsword') {
         addMagicImpact(
           enemy.x,
           enemy.y - 28 * enemy.scale,
@@ -1139,26 +1175,29 @@ export function BattleArena({
 
       if (cause === 'shock') {
         enemy.shockTimer = Math.max(enemy.shockTimer ?? 0, 0.42);
+        enemy.windupTimer = 0;
         addLightningStrike(enemy.x, enemy.y, enemy.scale * 0.95, 'purple');
+      } else if (cause === 'burn') {
+        const wasBurning = (enemy.burnTimer ?? 0) > 0;
+        enemy.burnTimer = Math.max(enemy.burnTimer ?? 0, 3.5);
+        if (!wasBurning) {
+          enemy.burnTickTimer = 0.5;
+        }
       }
 
-      sound.hit(isCrit || isBlue);
+      sound.hit(isBlue);
       addParticles(
         enemy.x,
         enemy.y - 24,
-        isBlue ? '#38BDF8' : isCrit ? '#FACC15' : '#F8FAFC',
+        isBlue ? '#38BDF8' : '#F8FAFC',
         isBlue ? 11 : 6,
         isBlue ? 180 : 110
       );
 
-      if (isBlue) {
+      if (isCrit) {
+        addText(enemy.x, enemy.y - 46, `${finalDmg} CRIT`, '#FACC15', 15);
+      } else if (isBlue) {
         addText(enemy.x, enemy.y - 54, `${finalDmg}!`, '#38BDF8', 20);
-      } else if (isCrit) {
-        addText(enemy.x, enemy.y - 50, `${finalDmg}!`, '#FACC15', 17);
-        if (time - lastCritSpriteTime >= 0.35) {
-          lastCritSpriteTime = time;
-          addSpritePopup(enemy.x, enemy.y - 72, 'critical', 0.56, 0.85);
-        }
       } else {
         addText(enemy.x, enemy.y - 44, `${finalDmg}`, '#F8FAFC', 14);
       }
@@ -1167,7 +1206,6 @@ export function BattleArena({
         player.combo = Math.min(MAX_COMBO, player.combo + 1);
         comboPopTimer = 0.18;
         if (player.combo > maxComboRun) maxComboRun = player.combo;
-        player.blueChargeMeter = Math.min(100, player.blueChargeMeter + 18);
       }
 
       if (enemy.hp <= 0 && isCoopHost()) {
@@ -1379,33 +1417,73 @@ export function BattleArena({
         return;
       }
 
+      const effCat: 'sword' | 'spear' | 'axe' | 'hammer' | 'dagger' =
+        player.activeWeapon === 'spear'
+          ? 'spear'
+          : player.activeWeapon === 'greatsword'
+          ? 'axe'
+          : player.activeWeapon === 'twinblade'
+          ? 'dagger'
+          : stats.weapon.category;
+      const wAccent = stats.weapon.accentColor || skillDef.color;
+      const isSpearLike = effCat === 'spear';
+      const isHeavyLike = effCat === 'axe' || effCat === 'hammer';
+      const isDaggerLike = effCat === 'dagger';
+      const triggerSkillAnim = (
+        kind: NonNullable<PlayerEntity['skillAnimKind']>,
+        dur: number
+      ) => {
+        player.skillAnimKind = kind;
+        player.skillAnimDuration = dur;
+        player.skillAnimTimer = dur;
+      };
+
       switch (skillDef.id) {
         case 'spin': {
           player.spinTimer = 0.65;
           player.spinHitIds.clear();
           sound.skillSpin();
+          const spinRadius = isSpearLike ? 96 : isHeavyLike ? 88 : isDaggerLike ? 72 : 82;
+          const spinColor = isSpearLike
+            ? '#38BDF8'
+            : isHeavyLike
+            ? '#FB923C'
+            : isDaggerLike
+            ? '#C084FC'
+            : wAccent || '#F59E0B';
+          const spinTint: 'blue' | 'gold' | 'white' = isSpearLike
+            ? 'blue'
+            : isHeavyLike
+            ? 'gold'
+            : 'white';
           slashes.push({
             x: player.x,
             y: player.y,
             facing: player.facing,
-            isBlue: false,
+            isBlue: isSpearLike,
             isSpin: true,
+            weaponKind: isSpearLike ? 'spear' : isHeavyLike ? 'greatsword' : isDaggerLike ? 'twinblade' : 'default',
+            accentColor: spinColor,
             life: 0.68,
             maxLife: 0.68,
-            radius: 78,
+            radius: spinRadius,
           });
-          addText(player.x, player.y - 64, 'ĐÒN XOAY!', '#F59E0B', 15);
-          addRingWave(player.x, player.y, 26, 98, 'gold', 0.32);
-          addDustSplash(player.x, player.y, 1.12);
-          addGroundCrack(player.x, player.y, 'crack', 0.95);
-          addMagicImpact(player.x, player.y - 24, 'white_nova', 1.05);
+          addText(player.x, player.y - 64, 'ĐÒN XOAY!', spinColor, 15);
+          addRingWave(player.x, player.y, 24, spinRadius + 24, spinTint, 0.32);
+          addDustSplash(player.x, player.y, isHeavyLike ? 1.2 : 1.0, 'crown', player.facing);
+          if (isHeavyLike) {
+            addGroundCrack(player.x, player.y, 'crack', 0.92);
+          }
+          addParticles(player.x, player.y - 24, spinColor, 14, 170);
+          addMagicImpact(player.x, player.y - 24, isSpearLike ? 'cyan_star' : 'white_nova', 0.92);
           break;
         }
         case 'heal': {
           const healAmt = Math.round(player.maxHp * 0.34);
           player.hp = Math.min(player.maxHp, player.hp + healAmt);
-          player.healAuraTimer = 2.4;
+          player.healAuraTimer = 2.6;
           player.buffs = player.buffs.filter((b) => !b.isNegative);
+          triggerSkillAnim('cast', 0.38);
           sound.heal();
           addHealBurst(player.x, player.y, 1.15);
           addText(player.x, player.y - 56, `+${healAmt} HP`, '#10B981', 17);
@@ -1427,79 +1505,93 @@ export function BattleArena({
           break;
         }
         case 'tornado': {
+          triggerSkillAnim(isSpearLike ? 'wave' : 'cast', 0.34);
           sound.skillTornado();
+          const torRadius = isHeavyLike ? 62 : 56;
           tornadoes.push({
             id: nextId++,
             x: player.x + player.facing * 28,
             y: player.y,
-            vx: player.facing * 265,
+            vx: player.facing * (isSpearLike ? 300 : isDaggerLike ? 315 : 265),
             life: 2.3,
             maxLife: 2.3,
             damagePerTick: Math.round(stats.attack * 0.72),
             tickTimer: 0,
-            radius: 56,
+            radius: torRadius,
           });
+          addRingWave(player.x + player.facing * 22, player.y - 16, 12, 64, 'blue', 0.28);
+          addDustSplash(player.x, player.y, 0.9, 'skid', player.facing);
           addText(player.x, player.y - 64, 'LỐC XOÁY!', '#38BDF8', 16);
           break;
         }
         case 'shuriken': {
+          triggerSkillAnim('throw', 0.32);
           sound.skillShuriken();
           shurikenRainQueue = 14;
           shurikenRainTimer = 0;
+          addRingWave(player.x, player.y - 44, 8, 56, 'white', 0.24);
+          addParticles(player.x, player.y - 46, wAccent || '#C084FC', 10, 140);
           addText(player.x, player.y - 64, 'MƯA PHI TIÊU!', '#C084FC', 16);
           break;
         }
         case 'dash_slash': {
-          const startX = player.x;
-          const dashDist = 155;
-          const endX = Math.max(ARENA_MIN_X, Math.min(ARENA_MAX_X, startX + player.facing * dashDist));
-          player.invulnTimer = Math.max(player.invulnTimer, 0.25);
-          player.x = endX;
+          const dashDur = 0.18;
+          const dashSpeed = isDaggerLike ? 960 : isSpearLike ? 920 : isHeavyLike ? 780 : 880;
+          const dashColor = isSpearLike
+            ? '#38BDF8'
+            : isHeavyLike
+            ? '#FB923C'
+            : isDaggerLike
+            ? '#F43F5E'
+            : '#F87171';
+          player.dashSlashTimer = dashDur;
+          player.dashSlashDuration = dashDur;
+          player.dashSlashVx = player.facing * dashSpeed;
+          player.dashSlashHitIds = new Set<number>();
+          player.dashSlashAccent = dashColor;
+          player.invulnTimer = Math.max(player.invulnTimer, dashDur + 0.12);
+          triggerSkillAnim(isSpearLike ? 'dash_thrust' : 'dash_slash', dashDur + 0.14);
+          afterimageSpawnTimer = 0;
           sound.blueStrike();
-          screenShake = 0.2;
-          addDustSplash(startX, player.y, 1.0, 'skid', player.facing);
+          screenShake = 0.18;
+          addDustSplash(player.x, player.y, 1.05, 'skid', player.facing);
+          addRingWave(player.x + player.facing * 12, player.y - 20, 10, 62, isSpearLike ? 'blue' : 'gold', 0.26);
           slashes.push({
-            x: (startX + endX) * 0.5,
+            x: player.x + player.facing * (isSpearLike ? 42 : 28),
             y: player.y,
             facing: player.facing,
-            isBlue: true,
+            isBlue: isSpearLike,
             isSpin: false,
-            weaponKind: 'default',
-            accentColor: '#F87171',
-            vfxStyle: 'blue_heavy',
-            life: 0.42,
-            maxLife: 0.42,
-            radius: 92,
+            weaponKind: isSpearLike ? 'spear' : isHeavyLike ? 'greatsword' : isDaggerLike ? 'twinblade' : 'default',
+            accentColor: dashColor,
+            vfxStyle: isSpearLike ? 'cyan_spear' : isHeavyLike ? 'red_heavy' : isDaggerLike ? 'white_flurry' : 'red_slash',
+            life: 0.34,
+            maxLife: 0.34,
+            radius: isSpearLike ? 116 : isHeavyLike ? 98 : 88,
           });
-          addRingWave(endX, player.y - 18, 12, 68, 'blue', 0.28);
-          addText(endX, player.y - 64, 'LƯỚT TRẢM!', '#F87171', 16);
-          const minX = Math.min(startX, endX) - 34;
-          const maxX = Math.max(startX, endX) + 52;
-          for (const e of enemies) {
-            if (e.hp <= 0 || e.burrowPhase === 'underground') continue;
-            if (e.x >= minX && e.x <= maxX && Math.abs(e.y - player.y) <= 58) {
-              damageEnemy(e, stats.attack * 2.15, player.facing, 210, true, true, 0.15);
-            }
-          }
+          addText(player.x, player.y - 64, 'LƯỚT TRẢM!', dashColor, 16);
           break;
         }
         case 'lightning_call': {
+          triggerSkillAnim('cast', 0.36);
           sound.blueStrike();
           screenShake = 0.24;
+          addRingWave(player.x, player.y - 18, 14, 96, 'gold', 0.28);
+          addParticles(player.x, player.y - 38, '#FACC15', 14, 160);
           addText(player.x, player.y - 64, 'THIÊN LÔI!', '#FACC15', 16);
           const targets = enemies
             .filter((e) => e.hp > 0 && e.burrowPhase !== 'underground')
             .sort((a, b) => Math.hypot(a.x - player.x, a.y - player.y) - Math.hypot(b.x - player.x, b.y - player.y))
             .slice(0, 4);
           if (targets.length === 0) {
-            const tx = Math.max(ARENA_MIN_X, Math.min(ARENA_MAX_X, player.x + player.facing * 110));
-            addLightningStrike(tx, player.y, 1.05, 'cyan');
-            addGroundCrack(tx, player.y, 'bolt', 0.95);
+            const tx = Math.max(ARENA_MIN_X, Math.min(ARENA_MAX_X, player.x + player.facing * 115));
+            addLightningStrike(tx, player.y, 1.08, 'cyan');
           } else {
+            const boltVariant: 'cyan' | 'purple' = stats.weapon.id.includes('purple') || stats.weapon.id.includes('void') ? 'purple' : 'cyan';
             for (const t of targets) {
-              addLightningStrike(t.x, t.y, 1.05, Math.random() > 0.4 ? 'cyan' : 'purple');
-              addGroundCrack(t.x, t.y, 'bolt', 0.9);
-              addHitNova(t.x, t.y - 24, 0.9, 1);
+              addLightningStrike(t.x, t.y, 1.08, boltVariant);
+              addHitNova(t.x, t.y - 24, 0.95, 1);
+              addParticles(t.x, t.y - 24, '#FACC15', 8, 150);
               const kDir = t.x >= player.x ? 1 : -1;
               damageEnemy(t, stats.attack * 2.3, kDir, 150, true, true, 0.18, 'shock');
             }
@@ -1507,25 +1599,51 @@ export function BattleArena({
           break;
         }
         case 'ground_slam': {
-          sound.explosion();
-          screenShake = 0.34;
-          const slamX = Math.max(ARENA_MIN_X, Math.min(ARENA_MAX_X, player.x + player.facing * 42));
-          addRedShockwave(slamX, player.y, 1.35, true);
-          addGroundCrack(slamX, player.y, 'crack', 1.25);
-          addDustSplash(slamX, player.y, 1.3, 'crown', player.facing);
-          addRingWave(slamX, player.y, 24, 130, 'gold', 0.36);
-          addText(slamX, player.y - 68, 'ĐỊA CHẤN!', '#FB923C', 17);
-          for (const e of enemies) {
-            if (e.hp <= 0 || e.burrowPhase === 'underground') continue;
-            if (Math.hypot(e.x - slamX, (e.y - player.y) * 1.25) <= 132) {
-              const kDir = e.x >= slamX ? 1 : -1;
-              damageEnemy(e, stats.attack * 2.2, kDir, 310, true, true, 0.1);
-            }
-          }
+          triggerSkillAnim('slam', 0.42);
+          const slamReach = isSpearLike ? 62 : isHeavyLike ? 50 : 42;
+          const slamRadius = isHeavyLike ? 148 : isSpearLike ? 128 : 132;
+          const slamX = Math.max(ARENA_MIN_X, Math.min(ARENA_MAX_X, player.x + player.facing * slamReach));
+          const slamY = player.y;
+          const slamFacing = player.facing;
+          addText(slamX, slamY - 68, 'ĐỊA CHẤN!', '#FB923C', 17);
+          delayedSkills.push({
+            timer: 0.14,
+            run: () => {
+              sound.explosion();
+              screenShake = 0.34;
+              addRedShockwave(slamX, slamY, isHeavyLike ? 1.45 : 1.25, true);
+              addGroundCrack(slamX, slamY, 'crack', isHeavyLike ? 1.35 : 1.18);
+              addDustSplash(slamX, slamY, isHeavyLike ? 1.4 : 1.22, 'crown', slamFacing);
+              addRingWave(slamX, slamY, 22, slamRadius, 'gold', 0.36);
+              slashes.push({
+                x: player.x,
+                y: slamY,
+                facing: slamFacing,
+                isBlue: false,
+                isSpin: false,
+                weaponKind: isSpearLike ? 'spear' : 'greatsword',
+                accentColor: '#FB923C',
+                vfxStyle: isSpearLike ? 'red_thrust' : 'red_slam',
+                life: 0.3,
+                maxLife: 0.3,
+                radius: isHeavyLike ? 104 : 92,
+              });
+              for (const e of enemies) {
+                if (e.hp <= 0 || e.burrowPhase === 'underground') continue;
+                if (Math.hypot(e.x - slamX, (e.y - slamY) * 1.25) <= slamRadius) {
+                  const kDir = e.x >= slamX ? 1 : -1;
+                  damageEnemy(e, stats.attack * 2.2, kDir, isHeavyLike ? 340 : 300, true, true, 0.1);
+                }
+              }
+            },
+          });
           break;
         }
         case 'meteor_rain': {
+          triggerSkillAnim('cast', 0.38);
           sound.explosion();
+          addRingWave(player.x, player.y - 36, 10, 74, 'gold', 0.3);
+          addParticles(player.x, player.y - 40, '#F97316', 14, 155);
           addText(player.x, player.y - 66, 'THIÊN THẠCH!', '#EF4444', 17);
           const alive = enemies.filter((e) => e.hp > 0 && e.burrowPhase !== 'underground');
           for (let i = 0; i < 4; i++) {
@@ -1536,46 +1654,75 @@ export function BattleArena({
             const my = target
               ? Math.max(FLOOR_MIN_Y + 12, Math.min(FLOOR_MAX_Y - 12, target.y + (Math.random() - 0.5) * 24))
               : Math.max(FLOOR_MIN_Y + 12, Math.min(FLOOR_MAX_Y - 12, player.y + (Math.random() - 0.5) * 60));
-            addMeteorDrop(mx, my, 'meteor', 1.05, Math.round(stats.attack * 2.05), 0.58 + i * 0.18, true);
+            addMeteorDrop(mx, my, 'meteor', 1.05, Math.round(stats.attack * 2.05), 0.62 + i * 0.18, true);
           }
           break;
         }
         case 'pierce_wave': {
+          triggerSkillAnim(isSpearLike ? 'wave' : isHeavyLike ? 'slam' : 'dash_slash', 0.32);
           sound.slash();
           sound.blueStrike();
           const waveY = player.y - 24;
-          const spawnX = player.x + player.facing * 24;
-          addRingWave(spawnX, waveY, 10, 62, 'blue', 0.25);
-          addDustSplash(player.x, player.y, 0.9, 'skid', player.facing);
-          addText(player.x, player.y - 64, 'THƯƠNG KHÍ!', '#38BDF8', 16);
-          slashes.push({
-            x: player.x + player.facing * 68,
-            y: player.y,
+          const spawnX = player.x + player.facing * 26;
+          const waveStyle: NonNullable<ProjectileEntity['waveStyle']> = isSpearLike
+            ? 'spear'
+            : isHeavyLike
+            ? 'heavy'
+            : isDaggerLike
+            ? 'dagger'
+            : 'sword';
+          const waveSpeed = isSpearLike ? 620 : isDaggerLike ? 660 : isHeavyLike ? 500 : 560;
+          const waveColor = isSpearLike ? '#38BDF8' : isHeavyLike ? '#FB923C' : isDaggerLike ? '#34D399' : '#38BDF8';
+          addRingWave(spawnX, waveY, 10, 56, isHeavyLike ? 'gold' : 'blue', 0.24);
+          addDustSplash(player.x, player.y, 0.88, 'skid', player.facing);
+          addText(player.x, player.y - 64, 'THƯƠNG KHÍ!', waveColor, 16);
+          projectiles.push({
+            id: nextId++,
+            kind: 'pierce_wave',
+            fromPlayer: true,
+            x: spawnX,
+            y: waveY,
+            startX: spawnX,
+            startY: waveY,
+            targetX: spawnX + player.facing * 320,
+            targetY: waveY,
+            vx: player.facing * waveSpeed,
+            vy: 0,
+            elapsed: 0,
+            duration: 320 / waveSpeed,
+            radius: isHeavyLike ? 42 : 34,
+            damage: Math.round(stats.attack * 1.95),
+            spinAngle: 0,
             facing: player.facing,
-            isBlue: true,
-            isSpin: false,
-            weaponKind: 'spear',
-            accentColor: '#38BDF8',
-            vfxStyle: 'blue_slam',
-            life: 0.4,
-            maxLife: 0.4,
-            radius: 118,
+            accentColor: waveColor,
+            isBlue: !isHeavyLike,
+            critBonus: 0.2,
+            knockback: isHeavyLike ? 220 : 185,
+            hitEnemyIds: new Set<number>(),
+            trail: [{ x: spawnX, y: waveY }],
+            waveStyle,
+            element: isHeavyLike ? 'fire' : 'wind',
           });
-          for (const e of enemies) {
-            if (e.hp <= 0 || e.burrowPhase === 'underground') continue;
-            const dx = (e.x - player.x) * player.facing;
-            if (dx >= -12 && dx <= 290 && Math.abs(e.y - player.y) <= 52) {
-              damageEnemy(e, stats.attack * 1.9, player.facing, 185, true, true, 0.2);
-            }
-          }
           break;
         }
         case 'blade_fan': {
+          triggerSkillAnim('throw', 0.3);
           sound.throwBlade();
-          const speed = 640;
+          const speed = isSpearLike ? 690 : 640;
           const spawnX = player.x + player.facing * 26;
           const spawnY = player.y - 24;
-          const bladeWeaponId = stats.weapon.category === 'dagger' ? stats.weapon.id : 'azure_kunai';
+          const isDagger = stats.weapon.category === 'dagger';
+          const projVisual: NonNullable<ProjectileEntity['projVisual']> = isDagger
+            ? 'blade'
+            : isSpearLike
+            ? stats.weapon.id.includes('ruby') || stats.weapon.id.includes('flame') || stats.weapon.id.includes('crimson')
+              ? 'arrow_red'
+              : stats.weapon.id.includes('harpoon') || stats.weapon.id.includes('trident')
+              ? 'harpoon'
+              : 'arrow_blue'
+            : 'kunai';
+          const fanColor = isSpearLike ? '#38BDF8' : isDagger ? '#34D399' : wAccent || '#34D399';
+          const bladeWeaponId = isDagger ? stats.weapon.id : undefined;
           const vys = [-105, 0, 105];
           for (const vy of vys) {
             projectiles.push({
@@ -1586,7 +1733,7 @@ export function BattleArena({
               y: spawnY,
               startX: spawnX,
               startY: spawnY,
-              targetX: spawnX + player.facing * 430,
+              targetX: spawnX + player.facing * 440,
               targetY: spawnY + vy * 0.65,
               vx: player.facing * speed,
               vy,
@@ -1597,65 +1744,97 @@ export function BattleArena({
               spinAngle: 0,
               facing: player.facing,
               weaponId: bladeWeaponId,
-              accentColor: '#34D399',
+              projVisual,
+              accentColor: fanColor,
               isBlue: true,
               critBonus: 0.16,
-              knockback: 110,
+              knockback: 115,
               hitEnemyIds: new Set<number>(),
               trail: [{ x: spawnX, y: spawnY }],
             });
           }
-          addRingWave(spawnX, spawnY, 8, 42, 'blue', 0.22);
-          addText(player.x, player.y - 64, 'PHI ĐAO QUẠT!', '#34D399', 16);
+          addRingWave(spawnX, spawnY, 8, 44, 'blue', 0.22);
+          addText(player.x, player.y - 64, isSpearLike ? 'MƯA LAO QUẠT!' : 'PHI ĐAO QUẠT!', fanColor, 16);
           break;
         }
         case 'war_cry': {
           sound.weaponSwap();
           screenShake = 0.22;
-          player.tauntTimer = 0.45;
+          player.tauntTimer = 0.5;
+          triggerSkillAnim('roar', 0.45);
           player.buffs = player.buffs.filter((b) => b.type !== 'frenzy' && b.type !== 'double_dmg');
           player.buffs.push({ type: 'frenzy', label: 'Cuồng Tốc', isNegative: false, remaining: 6, duration: 6 });
           player.buffs.push({ type: 'double_dmg', label: 'Chiến Hống', isNegative: false, remaining: 6, duration: 6 });
-          addRingWave(player.x, player.y, 18, 128, 'gold', 0.35);
+          addArcanePillar(player.x, player.y, 'roar_wave', 1.15, 0.58);
+          addRingWave(player.x, player.y - 12, 16, 134, 'gold', 0.38);
+          addRingWave(player.x, player.y - 12, 10, 92, 'white', 0.26);
+          addParticles(player.x, player.y - 24, '#FB7185', 16, 190);
           addSpritePopup(player.x, player.y - 84, 'enemy_power_up', 0.7, 1.25);
           addText(player.x, player.y - 64, 'CHIẾN HỐNG!', '#FB7185', 17);
           for (const e of enemies) {
             if (e.hp <= 0 || e.burrowPhase === 'underground') continue;
-            if (Math.hypot(e.x - player.x, (e.y - player.y) * 1.2) <= 130) {
+            if (Math.hypot(e.x - player.x, (e.y - player.y) * 1.2) <= 135) {
               const kDir = e.x >= player.x ? 1 : -1;
-              damageEnemy(e, stats.attack * 0.8, kDir, 240, false, true);
+              damageEnemy(e, stats.attack * 0.85, kDir, 250, false, true);
             }
           }
           break;
         }
         case 'ice_burst': {
+          triggerSkillAnim(isSpearLike ? 'wave' : isHeavyLike ? 'slam' : 'cast', 0.4);
           sound.skillTornado();
-          screenShake = 0.22;
-          addArcanePillar(player.x, player.y, 'void_vortex', 1.25, 0.75);
-          addRingWave(player.x, player.y, 18, 140, 'blue', 0.38);
-          addMagicImpact(player.x, player.y - 24, 'cyan_star', 1.2);
-          addText(player.x, player.y - 66, 'BĂNG BỘC!', '#22D3EE', 17);
-          for (const e of enemies) {
-            if (e.hp <= 0 || e.burrowPhase === 'underground') continue;
-            if (Math.hypot(e.x - player.x, (e.y - player.y) * 1.2) <= 148) {
-              const kDir = e.x >= player.x ? 1 : -1;
-              e.freezeTimer = Math.max(e.freezeTimer ?? 0, 2.2);
-              damageEnemy(e, stats.attack * 1.75, kDir, 150, true, true, 0.12, 'freeze');
+          screenShake = 0.2;
+          const cx = player.x;
+          const cy = player.y;
+          const iceRadius = 148;
+          addArcanePillar(cx, cy, 'frost_burst', 1.22, 0.92);
+          addRingWave(cx, cy, 18, iceRadius, 'blue', 0.42);
+          addMagicImpact(cx, cy - 24, 'cyan_star', 1.15);
+          addParticles(cx, cy - 24, '#67E8F9', 22, 210);
+          addText(cx, cy - 66, 'BĂNG BỘC!', '#22D3EE', 17);
+          const triggerFrostWave = (waveIdx: number) => {
+            if (waveIdx > 0) {
+              addRingWave(cx, cy, 14, iceRadius * (0.88 + waveIdx * 0.08), 'blue', 0.3);
+              addParticles(cx, cy - 22, '#E0F2FE', 12, 165);
+              sound.hit(false);
             }
-          }
+            for (const e of enemies) {
+              if (e.hp <= 0 || e.burrowPhase === 'underground') continue;
+              if (Math.hypot(e.x - cx, (e.y - cy) * 1.2) <= iceRadius) {
+                const kDir = e.x >= cx ? 1 : -1;
+                e.freezeTimer = Math.max(e.freezeTimer ?? 0, waveIdx === 0 ? 2.2 : 1.4);
+                e.windupTimer = 0;
+                damageEnemy(
+                  e,
+                  stats.attack * (waveIdx === 0 ? 0.95 : 0.55),
+                  kDir,
+                  waveIdx === 0 ? 150 : 60,
+                  waveIdx === 0,
+                  true,
+                  0.1,
+                  'freeze'
+                );
+              }
+            }
+          };
+          triggerFrostWave(0);
+          delayedSkills.push({ timer: 0.3, run: () => triggerFrostWave(1) });
+          delayedSkills.push({ timer: 0.6, run: () => triggerFrostWave(2) });
           break;
         }
         case 'shield_guard': {
+          triggerSkillAnim('cast', 0.3);
           sound.heal();
           player.buffs = player.buffs.filter((b) => b.type !== 'shield');
           player.buffs.push({ type: 'shield', label: 'Hộ Thuẫn', isNegative: false, remaining: 3.2, duration: 3.2 });
           addShieldHit(player.x + player.facing * 12, player.y, player.facing, 1.2);
-          addRingWave(player.x, player.y - 16, 16, 92, 'blue', 0.34);
+          addRingWave(player.x, player.y - 16, 16, 98, 'blue', 0.34);
+          addParticles(player.x, player.y - 24, '#60A5FA', 14, 150);
           addSpritePopup(player.x, player.y - 84, 'shield', 0.7, 1.25);
           addText(player.x, player.y - 64, 'HỘ THUẪN!', '#60A5FA', 16);
           for (const e of enemies) {
             if (e.hp <= 0 || e.burrowPhase === 'underground') continue;
-            if (Math.hypot(e.x - player.x, (e.y - player.y) * 1.2) <= 105) {
+            if (Math.hypot(e.x - player.x, (e.y - player.y) * 1.2) <= 108) {
               const kDir = e.x >= player.x ? 1 : -1;
               damageEnemy(e, stats.attack * 0.75, kDir, 260, false, true);
             }
@@ -1663,21 +1842,31 @@ export function BattleArena({
           break;
         }
         case 'fire_explosion': {
-          sound.explosion();
-          screenShake = 0.32;
-          const bx = Math.max(ARENA_MIN_X, Math.min(ARENA_MAX_X, player.x + player.facing * 78));
-          addExplosion(bx, player.y, 1.35);
-          addRedShockwave(bx, player.y, 1.2, true);
-          addGroundCrack(bx, player.y, 'scorch', 1.15);
-          addParticles(bx, player.y - 20, '#F97316', 24, 230);
-          addText(bx, player.y - 68, 'BẠO VIÊM!', '#F97316', 17);
-          for (const e of enemies) {
-            if (e.hp <= 0 || e.burrowPhase === 'underground') continue;
-            if (Math.hypot(e.x - bx, (e.y - player.y) * 1.2) <= 122) {
-              const kDir = e.x >= bx ? 1 : -1;
-              damageEnemy(e, stats.attack * 2.45, kDir, 260, true, true, 0.14, 'burn');
-            }
-          }
+          triggerSkillAnim(isSpearLike ? 'wave' : isHeavyLike ? 'slam' : isDaggerLike ? 'throw' : 'dash_slash', 0.38);
+          const bx = Math.max(ARENA_MIN_X, Math.min(ARENA_MAX_X, player.x + player.facing * 82));
+          const by = player.y;
+          addRingWave(bx, by - 12, 54, 16, 'gold', 0.16);
+          addParticles(bx, by - 18, '#FACC15', 10, 90);
+          addText(bx, by - 68, 'BẠO VIÊM!', '#F97316', 17);
+          delayedSkills.push({
+            timer: 0.12,
+            run: () => {
+              sound.explosion();
+              screenShake = 0.32;
+              addExplosion(bx, by, 1.32);
+              addArcanePillar(bx, by, 'fire_column', 1.18, 0.72);
+              addRedShockwave(bx, by, 1.18, true);
+              addGroundCrack(bx, by, 'scorch', 1.15);
+              addParticles(bx, by - 22, '#F97316', 24, 240);
+              for (const e of enemies) {
+                if (e.hp <= 0 || e.burrowPhase === 'underground') continue;
+                if (Math.hypot(e.x - bx, (e.y - by) * 1.2) <= 126) {
+                  const kDir = e.x >= bx ? 1 : -1;
+                  damageEnemy(e, stats.attack * 2.35, kDir, 275, true, true, 0.14, 'burn');
+                }
+              }
+            },
+          });
           break;
         }
       }
@@ -1739,30 +1928,23 @@ export function BattleArena({
         const hasSlow = player.buffs.some((b) => b.type === 'slow');
         const speedMod = hasFrenzy ? 0.74 : hasSlow ? 1.25 : 1;
         const weaponDef = player.activeWeapon !== 'default' ? WEAPON_SWAPS[player.activeWeapon] : null;
-        const weaponSpeedMod = weaponDef ? weaponDef.speedMult : 1;
+        const effectiveCategory = resolveEffectiveWeaponCategory(stats.weapon, player.activeWeapon);
+        const profile = WEAPON_ARCHETYPE_PROFILES[effectiveCategory];
 
-        player.attackDuration = Math.max(0.28, stats.attackLockDuration * speedMod * weaponSpeedMod);
+        player.attackSwingIndex = (player.attackSwingIndex ?? 0) + 1;
+        player.attackDuration = Math.max(
+          profile.minAttackLockSec,
+          stats.attackLockDuration * speedMod * profile.speedLockMult
+        );
         player.attackTimer = player.attackDuration;
         player.hitEnemyIdsThisSwing.clear();
         player.secondHitEnemyIdsThisSwing.clear();
 
-        // Check Blue Charged Strike ("Đòn tích lực màu xanh")
-        const blueChance = player.combo >= 3 ? Math.min(0.45, 0.08 + player.combo * 0.008) : 0;
-        const triggerBlue = player.blueChargeMeter >= 100 || (player.combo >= 3 && Math.random() < blueChance);
-
-        player.isBlueStrike = triggerBlue;
-        if (triggerBlue) {
-          player.blueChargeMeter = 0;
-          blueStrikesCount += 1;
-          sound.blueStrike();
-          screenShake = 0.22;
-          addText(player.x, player.y - 62, 'TÍCH LỰC XANH!', '#38BDF8', 16);
-          addRingWave(player.x + player.facing * 24, player.y, 22, 118, 'blue', 0.48);
-          addDustSplash(player.x + player.facing * 42, player.y, 1.05, 'geyser', player.facing);
-          addDustSplash(player.x - player.facing * 8, player.y, 0.95, 'skid', player.facing);
-        } else {
-          sound.slash();
-        }
+        // Charged strikes removed: weapons perform only standard attacks and crit by CRIT rate
+        const triggerBlue = false;
+        player.blueChargeMeter = 0;
+        player.isBlueStrike = false;
+        sound.slash();
 
         const isHeavyEquippedSword =
           stats.weapon.category === 'sword' &&
@@ -1770,41 +1952,37 @@ export function BattleArena({
         const effectiveWeaponKind =
           player.activeWeapon !== 'default'
             ? player.activeWeapon
-            : stats.weapon.category === 'spear'
+            : effectiveCategory === 'spear'
             ? 'spear'
-            : isHeavyEquippedSword ||
-              stats.weapon.category === 'axe' ||
-              stats.weapon.category === 'hammer'
+            : isHeavyEquippedSword || effectiveCategory === 'axe' || effectiveCategory === 'hammer'
             ? 'greatsword'
-            : stats.weapon.category === 'dagger'
+            : effectiveCategory === 'dagger'
             ? 'twinblade'
             : 'default';
 
         if (!triggerBlue) {
-          if (effectiveWeaponKind === 'greatsword') {
-            addDustSplash(player.x + player.facing * 40, player.y, 0.95, 'geyser', player.facing);
-          } else if (effectiveWeaponKind === 'spear') {
-            addDustSplash(player.x - player.facing * 6, player.y, 0.88, 'skid', player.facing);
+          if (effectiveCategory === 'spear') {
+            addDustSplash(player.x - player.facing * 6, player.y, 0.72, 'skid', player.facing);
           }
         }
 
-        const isThrowingBlade = effectiveWeaponKind === 'twinblade';
+        const isThrowingBlade = effectiveCategory === 'dagger';
         if (isThrowingBlade) {
           const activeBladeDef =
             player.activeWeapon === 'twinblade'
               ? getSwapWeaponDef('twinblade', saveData.unlockedWeapons)
               : stats.weapon;
-          const throwDmg =
-            (triggerBlue ? stats.attack * 2.15 : stats.attack) * (weaponDef?.damageMult ?? 1);
+          const baseThrowDmg = stats.attack * (weaponDef ? 0.86 : profile.damageMult);
+          const throwDmg = triggerBlue ? baseThrowDmg * 2.05 : baseThrowDmg;
           const throwKnock =
-            (weaponDef?.knockback ?? 115) * (weaponDef ? 1 : stats.knockbackMult) +
-            (triggerBlue ? 65 : 0);
+            (weaponDef ? weaponDef.knockback : 120 * stats.knockbackMult) * profile.knockbackMult +
+            (triggerBlue ? 60 : 0);
           const throwRange = weaponDef
             ? weaponDef.reach + (triggerBlue ? 90 : 0)
-            : 360 + stats.reachBonus * 2.4 + (triggerBlue ? 90 : 0);
+            : profile.baseReach + stats.reachBonus * 2.4 + (triggerBlue ? 90 : 0);
           pendingPlayerSlash = null;
           pendingPlayerThrow = {
-            threshold: 0.34,
+            threshold: 0.30,
             isBlue: triggerBlue,
             weaponId: activeBladeDef.id,
             accentColor: activeBladeDef.accentColor,
@@ -1815,43 +1993,68 @@ export function BattleArena({
           };
         } else {
           pendingPlayerThrow = null;
-          const baseRadius = weaponDef
-            ? Math.round(weaponDef.reach * 0.85)
-            : Math.round((74 + stats.reachBonus) * 0.82);
+          const computedReach = weaponDef
+            ? weaponDef.reach
+            : Math.round(profile.baseReach + stats.reachBonus * profile.reachMult);
+          const hitRadius =
+            effectiveCategory === 'hammer'
+              ? computedReach + (triggerBlue ? 24 : 0)
+              : effectiveCategory === 'spear'
+              ? computedReach + (triggerBlue ? 28 : 0)
+              : Math.round(computedReach * 0.92) + (triggerBlue ? 18 : 0);
           const activeSlashColor = weaponDef ? weaponDef.color : stats.weapon.accentColor;
-          const vfxStyle = resolveWeaponSlashStyle(
-            stats.weapon,
-            player.activeWeapon,
-            triggerBlue,
-            swingCounter++
-          );
-          if (
-            vfxStyle === 'blue_slam' ||
-            vfxStyle === 'red_slam' ||
-            vfxStyle === 'blue_heavy' ||
-            vfxStyle === 'red_heavy' ||
-            triggerBlue
+          const vfxStyle =
+            effectiveCategory === 'hammer'
+              ? 'hammer_slam'
+              : resolveWeaponSlashStyle(
+                  stats.weapon,
+                  player.activeWeapon,
+                  triggerBlue,
+                  player.attackSwingIndex
+                );
+
+          if (effectiveCategory === 'spear' && triggerBlue) {
+            addRingWave(player.x + player.facing * 56, player.y - 8, 12, 86, 'blue', 0.42);
+          } else if (
+            effectiveCategory !== 'axe' &&
+            effectiveCategory !== 'hammer' &&
+            (vfxStyle === 'blue_heavy' || vfxStyle === 'red_heavy' || triggerBlue)
           ) {
             addGroundCrack(
-              player.x + player.facing * (baseRadius * 0.55),
+              player.x + player.facing * Math.round(hitRadius * 0.52),
               player.y,
               'crack',
-              triggerBlue ? 1.0 : 0.82
+              triggerBlue ? 0.92 : 0.76
             );
           }
+
           const slashDuration =
-            (effectiveWeaponKind === 'greatsword' || vfxStyle === 'wolf_roar' ? 0.48 : 0.36) +
-            (triggerBlue ? 0.08 : 0);
-          // Delay slash trail until the rooster's raised arm swings forward-down into contact
-          const swingStartThreshold = effectiveWeaponKind === 'spear' ? 0.19 : 0.26;
+            (effectiveCategory === 'hammer'
+              ? 0.62
+              : effectiveCategory === 'axe' || vfxStyle === 'wolf_roar'
+              ? 0.54
+              : effectiveCategory === 'spear'
+              ? 0.34
+              : 0.44) + (triggerBlue ? 0.08 : 0);
+
+          const swingStartThreshold =
+            effectiveCategory === 'hammer'
+              ? 0.44
+              : effectiveCategory === 'axe'
+              ? 0.32
+              : effectiveCategory === 'spear'
+              ? 0.16
+              : 0.25;
+
           pendingPlayerSlash = {
             threshold: swingStartThreshold,
             isBlue: triggerBlue,
+            isHammerCircle: effectiveCategory === 'hammer',
             weaponKind: effectiveWeaponKind,
             accentColor: activeSlashColor,
             vfxStyle,
             duration: slashDuration,
-            radius: triggerBlue ? Math.max(82, baseRadius + 14) : baseRadius,
+            radius: Math.max(effectiveCategory === 'hammer' ? 68 : 62, hitRadius),
           };
         }
       },
@@ -1870,8 +2073,8 @@ export function BattleArena({
 
         const keys = keysRef.current;
         const rev = player.buffs.some((b) => b.type === 'reverse_controls') ? -1 : 1;
-        let dx = dpadRef.current.x;
-        let dy = dpadRef.current.y;
+        let dx = dpadRef.current.x + gamepadAxisRef.current.x;
+        let dy = dpadRef.current.y + gamepadAxisRef.current.y;
         if (keys['ArrowLeft'] || keys['KeyA']) dx -= 1;
         if (keys['ArrowRight'] || keys['KeyD']) dx += 1;
         if (keys['ArrowUp'] || keys['KeyW']) dy -= 1;
@@ -1889,6 +2092,7 @@ export function BattleArena({
         player.dodgeDirX = dx;
         player.dodgeDirY = dy;
         sound.dodge();
+        rumbleGamepad(0.15, 0.25, 55);
         const skidDir: 1 | -1 = dx >= 0 ? 1 : -1;
         addDustSplash(player.x - skidDir * 10, player.y, 0.95, 'skid', skidDir);
         addParticles(player.x, player.y - 10, '#E2E8F0', 6, 90);
@@ -2130,6 +2334,7 @@ export function BattleArena({
         })
       : () => {};
 
+    resetGamepadState();
     let lastTime = performance.now();
     let hudSyncTimer = 0;
     let rafId = 0;
@@ -2138,6 +2343,27 @@ export function BattleArena({
       const rawDt = (now - lastTime) / 1000;
       lastTime = now;
       const dt = Math.min(0.05, Math.max(0.001, rawDt));
+
+      // Poll W3C Gamepad every frame (even when paused so Start/B can resume)
+      const gp = pollGamepad();
+      if (gp.connected !== gamepadConnectedRef.current) {
+        gamepadConnectedRef.current = gp.connected;
+        setGamepadConnected(gp.connected);
+      }
+      gamepadAxisRef.current.x = gp.moveX;
+      gamepadAxisRef.current.y = gp.moveY;
+      if (gp.connected && !finishCalledRef.current) {
+        if (gp.pausePressed) {
+          setPaused((prev) => !prev);
+        } else if (!isCoop && pausedRef.current && gp.cancelPressed) {
+          setPaused(false);
+        } else if ((isCoop || !pausedRef.current) && playerDyingTimer <= 0 && !localDowned) {
+          if (gp.attackPressed || gp.attackHeld) actionsRef.current?.attack();
+          if (gp.dodgePressed) actionsRef.current?.dodge();
+          if (gp.skill1Pressed) actionsRef.current?.skill1();
+          if (gp.skill2Pressed) actionsRef.current?.skill2();
+        }
+      }
 
       if ((isCoop || !pausedRef.current) && !finishCalledRef.current) {
         time += dt;
@@ -2165,6 +2391,23 @@ export function BattleArena({
         player.hurtSpriteTimer = Math.max(0, player.hurtSpriteTimer - dt);
         player.healAuraTimer = Math.max(0, player.healAuraTimer - dt);
         player.tauntTimer = Math.max(0, player.tauntTimer - dt);
+        if ((player.skillAnimTimer ?? 0) > 0) {
+          player.skillAnimTimer = Math.max(0, (player.skillAnimTimer ?? 0) - dt);
+        }
+        // Run delayed skill pulses (ground_slam impact, ice_burst 3-hit waves, fire_explosion ignition)
+        for (let i = delayedSkills.length - 1; i >= 0; i--) {
+          delayedSkills[i].timer -= dt;
+          if (delayedSkills[i].timer <= 0) {
+            const fn = delayedSkills[i].run;
+            delayedSkills.splice(i, 1);
+            fn();
+          }
+        }
+        // Fade afterimages
+        for (let i = afterimages.length - 1; i >= 0; i--) {
+          afterimages[i].life -= dt;
+          if (afterimages[i].life <= 0) afterimages.splice(i, 1);
+        }
 
         if (playerDyingTimer > 0) {
           playerDyingTimer -= dt;
@@ -2230,6 +2473,39 @@ export function BattleArena({
         if (localDowned) {
           player.attackTimer = 0;
           player.dodgeTimer = 0;
+          player.dashSlashTimer = 0;
+        } else if ((player.dashSlashTimer ?? 0) > 0) {
+          player.dashSlashTimer = Math.max(0, (player.dashSlashTimer ?? 0) - dt);
+          player.vx = player.dashSlashVx ?? player.facing * 880;
+          player.x = Math.max(ARENA_MIN_X, Math.min(ARENA_MAX_X, player.x + player.vx * dt));
+          afterimageSpawnTimer -= dt;
+          if (afterimageSpawnTimer <= 0) {
+            afterimageSpawnTimer = 0.032;
+            const ghostKey: NpcSpriteKey =
+              player.skillAnimKind === 'dash_thrust' ? 'heroLungeThrust' : 'dash2';
+            afterimages.push({
+              x: player.x,
+              y: player.y,
+              facing: player.facing,
+              spriteKey: ghostKey,
+              targetH: 62,
+              color: player.dashSlashAccent ?? '#38BDF8',
+              life: 0.24,
+              maxLife: 0.24,
+            });
+          }
+          const hitSet = player.dashSlashHitIds;
+          for (const e of enemies) {
+            if (e.hp <= 0 || e.burrowPhase === 'underground' || hitSet?.has(e.id)) continue;
+            if (Math.abs(e.x - player.x) <= 56 + e.radius && Math.abs(e.y - player.y) <= 54) {
+              hitSet?.add(e.id);
+              damageEnemy(e, stats.attack * 2.15, player.facing, 215, true, true, 0.15);
+            }
+          }
+          if ((player.dashSlashTimer ?? 0) <= 0) {
+            addRingWave(player.x, player.y - 18, 12, 68, 'blue', 0.26);
+            addDustSplash(player.x, player.y, 0.92, 'skid', player.facing);
+          }
         } else if (player.dodgeTimer > 0) {
           player.dodgeTimer -= dt;
           const dashSpeed = 590;
@@ -2248,6 +2524,7 @@ export function BattleArena({
               facing: player.facing,
               isBlue: pendingPlayerSlash.isBlue,
               isSpin: false,
+              isHammerCircle: pendingPlayerSlash.isHammerCircle,
               weaponKind: pendingPlayerSlash.weaponKind,
               accentColor: pendingPlayerSlash.accentColor,
               vfxStyle: pendingPlayerSlash.vfxStyle,
@@ -2255,28 +2532,33 @@ export function BattleArena({
               maxLife: pendingPlayerSlash.duration,
               radius: pendingPlayerSlash.radius,
             });
+            if (pendingPlayerSlash.isHammerCircle) {
+              // Grounded 360° impact: real crack + subtle side dust right at hammer strike (no extra neon ring)
+              screenShake = Math.max(screenShake, pendingPlayerSlash.isBlue ? 0.3 : 0.2);
+              rumbleGamepad(0.45, 0.68, 120);
+              const crackScale = Math.max(0.9, Math.min(1.45, pendingPlayerSlash.radius / 72));
+              addGroundCrack(player.x, player.y, 'crack', crackScale);
+              addDustSplash(player.x - 22, player.y, 0.78, 'skid', -1);
+              addDustSplash(player.x + 22, player.y, 0.78, 'skid', 1);
+            } else if (
+              pendingPlayerSlash.vfxStyle === 'axe_chop_blue' ||
+              pendingPlayerSlash.vfxStyle === 'axe_chop_red'
+            ) {
+              // Compact axe impact lands right in front of the hero with downward dust & tight crack
+              const impactX = player.x + player.facing * Math.round(pendingPlayerSlash.radius * 0.62);
+              screenShake = Math.max(screenShake, pendingPlayerSlash.isBlue ? 0.2 : 0.12);
+              addGroundCrack(impactX, player.y, 'crack', pendingPlayerSlash.isBlue ? 0.8 : 0.62);
+              addDustSplash(impactX, player.y, pendingPlayerSlash.isBlue ? 0.85 : 0.68, 'skid', player.facing);
+              addParticles(impactX, player.y - 4, '#D6C3A5', pendingPlayerSlash.isBlue ? 9 : 6, 105);
+            }
             pendingPlayerSlash = null;
           }
           if (pendingPlayerThrow && progress >= pendingPlayerThrow.threshold) {
             const pt = pendingPlayerThrow;
             const spawnX = player.x + player.facing * 26;
             const spawnY = player.y - 24;
-            const speed = pt.isBlue ? 880 : 760;
-            // Subtle vertical auto-aim toward closest enemy in front inside the lane
-            let aimVy = 0;
-            let bestDist = Infinity;
-            for (const e of enemies) {
-              if (e.hp <= 0 || e.burrowPhase === 'underground') continue;
-              const dx = (e.x - spawnX) * player.facing;
-              const dy = e.y - 24 - spawnY;
-              if (dx > -10 && dx < pt.range + 40 && Math.abs(dy) < 130) {
-                const dist = Math.hypot(dx, dy);
-                if (dist < bestDist) {
-                  bestDist = dist;
-                  aimVy = Math.max(-210, Math.min(210, (dy / Math.max(80, dx)) * speed));
-                }
-              }
-            }
+            const speed = 760;
+            // Manual horizontal throw (auto-aim disabled)
             projectiles.push({
               id: nextId++,
               kind: 'thrown_blade',
@@ -2288,7 +2570,7 @@ export function BattleArena({
               targetX: spawnX + player.facing * pt.range,
               targetY: spawnY,
               vx: player.facing * speed,
-              vy: aimVy,
+              vy: 0,
               elapsed: 0,
               duration: pt.range / speed,
               radius: pt.isBlue ? 24 : 18,
@@ -2309,31 +2591,77 @@ export function BattleArena({
             pendingPlayerThrow = null;
           }
           const wDef = player.activeWeapon !== 'default' ? WEAPON_SWAPS[player.activeWeapon] : null;
-          const isThrowingAttack =
-            player.activeWeapon === 'twinblade' ||
-            (player.activeWeapon === 'default' && stats.weapon.category === 'dagger');
+          const activeCategory = resolveEffectiveWeaponCategory(stats.weapon, player.activeWeapon);
+          const activeProfile = WEAPON_ARCHETYPE_PROFILES[activeCategory];
+          const isThrowingAttack = activeCategory === 'dagger';
 
           if (!isThrowingAttack) {
-            const baseReach = (wDef?.reach ?? 74) + (wDef ? 0 : stats.reachBonus);
-            const reach = player.isBlueStrike ? Math.max(105, baseReach + 24) : baseReach;
+            const baseReach = wDef
+              ? wDef.reach
+              : Math.round(activeProfile.baseReach + stats.reachBonus * activeProfile.reachMult);
+            const reach = player.isBlueStrike
+              ? baseReach + (activeCategory === 'spear' ? 28 : 24)
+              : baseReach;
             const yRange = player.isBlueStrike
-              ? Math.max(64, (wDef?.yRange ?? 48) + 12)
-              : wDef?.yRange ?? 48;
-            const dmg = (player.isBlueStrike ? stats.attack * 2.25 : stats.attack) * (wDef?.damageMult ?? 1);
-            const baseKnock = (wDef?.knockback ?? 120) * (wDef ? 1 : stats.knockbackMult);
-            const knock = player.isBlueStrike ? Math.max(260, baseKnock + 60) : baseKnock;
+              ? Math.max(activeProfile.yRange + 12, (wDef?.yRange ?? activeProfile.yRange) + 10)
+              : wDef?.yRange ?? activeProfile.yRange;
+            const dmgMult = wDef
+              ? activeCategory === 'spear'
+                ? 0.88
+                : activeCategory === 'axe'
+                ? 1.55
+                : wDef.damageMult
+              : activeProfile.damageMult;
+            const dmg = (player.isBlueStrike ? stats.attack * 2.15 : stats.attack) * dmgMult;
+            const baseKnock =
+              (wDef ? wDef.knockback : 120 * stats.knockbackMult) * activeProfile.knockbackMult;
+            const knock =
+              activeCategory === 'hammer'
+                ? 0
+                : player.isBlueStrike
+                ? Math.max(260, baseKnock + 60)
+                : baseKnock;
             const critBonus = wDef?.critBonus ?? 0;
 
-            if (progress >= 0.25 && progress <= 0.72) {
-              // Single heavy/piercing/standard swing
+            const winStart =
+              activeCategory === 'hammer'
+                ? 0.42
+                : activeCategory === 'axe'
+                ? 0.30
+                : activeCategory === 'spear'
+                ? 0.16
+                : 0.25;
+            const winEnd =
+              activeCategory === 'hammer'
+                ? 0.78
+                : activeCategory === 'spear'
+                ? 0.68
+                : 0.72;
+
+            if (progress >= winStart && progress <= winEnd) {
               for (const e of enemies) {
                 if (player.hitEnemyIdsThisSwing.has(e.id) || e.hp <= 0) continue;
-                const dx = e.x - player.x;
-                const dy = Math.abs(e.y - player.y);
-                const inFront = player.facing === 1 ? dx >= -18 && dx <= reach : dx <= 18 && dx >= -reach;
-                if (inFront && dy <= yRange) {
-                  player.hitEnemyIdsThisSwing.add(e.id);
-                  damageEnemy(e, dmg, player.facing, knock, player.isBlueStrike, true, critBonus);
+                if (activeCategory === 'hammer') {
+                  // 360° elliptical ground shockwave centered right on the player
+                  const dx = e.x - player.x;
+                  const dy = (e.y - player.y) * 1.35;
+                  if (Math.hypot(dx, dy) <= reach + e.radius * 0.45) {
+                    player.hitEnemyIdsThisSwing.add(e.id);
+                    const kDir: 1 | -1 = dx >= 0 ? 1 : -1;
+                    damageEnemy(e, dmg, kDir, knock, player.isBlueStrike, true, critBonus);
+                  }
+                } else {
+                  const dx = e.x - player.x;
+                  const dy = Math.abs(e.y - player.y);
+                  const backGrace = activeCategory === 'spear' ? 14 : 18;
+                  const inFront =
+                    player.facing === 1
+                      ? dx >= -backGrace && dx <= reach
+                      : dx <= backGrace && dx >= -reach;
+                  if (inFront && dy <= yRange) {
+                    player.hitEnemyIdsThisSwing.add(e.id);
+                    damageEnemy(e, dmg, player.facing, knock, player.isBlueStrike, true, critBonus);
+                  }
                 }
               }
             }
@@ -2341,8 +2669,8 @@ export function BattleArena({
         } else {
           // Free to move
           const keys = keysRef.current;
-          let mx = dpadRef.current.x;
-          let my = dpadRef.current.y;
+          let mx = dpadRef.current.x + gamepadAxisRef.current.x;
+          let my = dpadRef.current.y + gamepadAxisRef.current.y;
           if (keys['ArrowLeft'] || keys['KeyA']) mx -= 1;
           if (keys['ArrowRight'] || keys['KeyD']) mx += 1;
           if (keys['ArrowUp'] || keys['KeyW']) my -= 1;
@@ -2479,6 +2807,7 @@ export function BattleArena({
               if (dist <= tor.radius + e.radius) {
                 if (e.burrowPhase !== 'underground') {
                   e.freezeTimer = Math.max(e.freezeTimer ?? 0, e.type === 'boss' ? 0.85 : 2.15);
+                  e.windupTimer = 0;
                 }
                 damageEnemy(e, tor.damagePerTick, tor.vx >= 0 ? 1 : -1, 140, true, true, 0, 'freeze');
               }
@@ -2496,6 +2825,11 @@ export function BattleArena({
           if (e.hp <= 0) continue;
           if (!isCoopHost()) {
             e.hitFlashTimer = Math.max(0, e.hitFlashTimer - dt);
+            e.shockTimer = Math.max(0, (e.shockTimer ?? 0) - dt);
+            e.burnTimer = Math.max(0, (e.burnTimer ?? 0) - dt);
+            e.hurtSpriteTimer = Math.max(0, (e.hurtSpriteTimer ?? 0) - dt);
+            e.knockdownTimer = Math.max(0, (e.knockdownTimer ?? 0) - dt);
+            e.freezeTimer = Math.max(0, (e.freezeTimer ?? 0) - dt);
             if (!localDowned && e.burrowPhase !== 'underground' && (e.freezeTimer ?? 0) <= 0 && (e.shockTimer ?? 0) <= 0 && (e.knockdownTimer ?? 0) <= 0) {
               const dToMe = Math.hypot(player.x - e.x, (player.y - e.y) * 1.15);
               if (e.type === 'kamikaze' && (e.fuseTimer ?? 0) > 0 && (e.fuseTimer ?? 0) < 0.14 && dToMe < 82) {
@@ -2511,7 +2845,22 @@ export function BattleArena({
           e.hitFlashTimer = Math.max(0, e.hitFlashTimer - dt);
           e.attackCooldown = Math.max(0, e.attackCooldown - dt);
           e.shockTimer = Math.max(0, (e.shockTimer ?? 0) - dt);
+          const wasBurning = (e.burnTimer ?? 0) > 0;
           e.burnTimer = Math.max(0, (e.burnTimer ?? 0) - dt);
+          if (wasBurning && e.hp > 0 && isCoopHost()) {
+            e.burnTickTimer = (e.burnTickTimer ?? 0.5) - dt;
+            if (e.burnTickTimer <= 0) {
+              e.burnTickTimer = 0.5;
+              const burnDmg = Math.max(4, Math.round(stats.attack * 0.28));
+              e.hp -= burnDmg;
+              addText(e.x, e.y - 46 * e.scale, `-${burnDmg}`, '#FB923C', 13);
+              addParticles(e.x, e.y - 22 * e.scale, '#F97316', 5, 95);
+              if (e.hp <= 0) {
+                onEnemyKilled(e, 'burn', e.facing);
+                continue;
+              }
+            }
+          }
           e.hurtSpriteTimer = Math.max(0, (e.hurtSpriteTimer ?? 0) - dt);
           e.knockdownTimer = Math.max(0, (e.knockdownTimer ?? 0) - dt);
 
@@ -2941,8 +3290,9 @@ export function BattleArena({
                   pr.isBlue ? 14 : 9,
                   165
                 );
-                if (!pr.isBlue) {
-                  // Single-target blade: stick briefly near the struck target and consume projectile
+                const isPiercingBasicDao = !pr.projVisual || pr.projVisual === 'blade';
+                if (!pr.isBlue && !isPiercingBasicDao) {
+                  // Single-target skill projectile stops on first hit
                   addStuckProjectile(
                     e.x - hitDir * 6,
                     Math.max(FLOOR_MIN_Y, Math.min(FLOOR_MAX_Y, e.y)),
@@ -2964,12 +3314,50 @@ export function BattleArena({
               pr.x < -30 ||
               pr.x > CANVAS_WIDTH + 30
             ) {
-              // Missed blade embeds into the ground with a light dust puff
+              // Missed blade/arrow embeds into the ground with a light dust puff
               if (pr.x > 16 && pr.x < CANVAS_WIDTH - 16) {
                 const landY = Math.max(FLOOR_MIN_Y, Math.min(FLOOR_MAX_Y, pr.y + 20));
-                addStuckProjectile(pr.x, landY, hitDir, 'thrown_blade', 0.9, pr.weaponId);
+                const stuckKind: GroundStuckProjectile['kind'] =
+                  pr.projVisual === 'arrow_blue'
+                    ? 'arrow_blue'
+                    : pr.projVisual === 'arrow_red'
+                    ? 'arrow_red'
+                    : pr.projVisual === 'harpoon'
+                    ? 'harpoon'
+                    : pr.projVisual === 'kunai'
+                    ? 'kunai'
+                    : 'thrown_blade';
+                addStuckProjectile(pr.x, landY, hitDir, stuckKind, 0.9, pr.weaponId);
                 addParticles(pr.x, landY, '#CBD5E1', 5, 65);
               }
+              projectiles.splice(i, 1);
+            }
+          } else if (pr.kind === 'pierce_wave') {
+            pr.x += pr.vx * dt;
+            pr.y += pr.vy * dt;
+            if (!pr.trail) pr.trail = [];
+            pr.trail.push({ x: pr.x, y: pr.y });
+            if (pr.trail.length > 7) pr.trail.shift();
+            const hitDir: 1 | -1 = pr.facing ?? (pr.vx >= 0 ? 1 : -1);
+            for (const e of enemies) {
+              if (e.hp <= 0 || e.burrowPhase === 'underground' || pr.hitEnemyIds?.has(e.id)) continue;
+              if (Math.abs(e.x - pr.x) <= pr.radius + e.radius && Math.abs(e.y - 24 - pr.y) <= 46) {
+                pr.hitEnemyIds?.add(e.id);
+                damageEnemy(
+                  e,
+                  pr.damage,
+                  hitDir,
+                  pr.knockback ?? 185,
+                  Boolean(pr.isBlue),
+                  true,
+                  pr.critBonus ?? 0.2
+                );
+                addMagicImpact(e.x, e.y - 24, pr.waveStyle === 'heavy' ? 'red' : 'cyan_star', 0.92);
+                addParticles(e.x, e.y - 24, pr.accentColor ?? '#38BDF8', 8, 150);
+              }
+            }
+            if (pr.elapsed >= pr.duration || pr.x < -50 || pr.x > CANVAS_WIDTH + 50) {
+              addParticles(pr.x, pr.y, pr.accentColor ?? '#38BDF8', 8, 120);
               projectiles.splice(i, 1);
             }
           }
@@ -3355,6 +3743,7 @@ export function BattleArena({
         meteorDrops,
         stuckProjectiles,
         rollingProps,
+        afterimages,
         screenShake,
         tintColor: mode === 'ENDLESS' ? 'rgba(0,0,0,0)' : stageCfg.chapter.tint,
         skyImage: skyImg,
@@ -3420,9 +3809,9 @@ export function BattleArena({
   };
 
   return (
-    <div className="min-h-screen bg-[#07090d] text-slate-100 flex flex-col items-center justify-center p-1.5 sm:p-3 select-none">
+    <div className="h-dvh overflow-hidden bg-[#07090d] text-slate-100 flex flex-col items-center justify-center p-1.5 sm:p-2 select-none">
       {/* Main Full-Bleed Arcade Canvas Stage (HUD + controls float inside just like the video!) */}
-      <div className="relative w-full max-w-[1040px] aspect-video bg-black rounded-2xl border-2 border-black shadow-[0_24px_70px_rgba(0,0,0,0.88)] overflow-hidden">
+      <div className="relative w-full max-w-[min(1040px,calc((100dvh-20px)*1.7778))] aspect-video bg-black rounded-2xl border-2 border-black shadow-[0_24px_70px_rgba(0,0,0,0.88)] overflow-hidden">
         <canvas
           ref={canvasRef}
           className="w-full h-full block"
@@ -3458,15 +3847,7 @@ export function BattleArena({
             </span>
           </div>
 
-          {/* Slim glowing Blue-Strike charge line directly under HP bar */}
-          <div className="w-28 sm:w-44 h-1.5 ml-5 sm:ml-7 rounded-full bg-black/55 border border-black/80 overflow-hidden">
-            <div
-              className={`h-full transition-[width] duration-100 ${
-                hud.blueCharge >= 100 ? 'bg-sky-300 shadow-[0_0_8px_#38bdf8]' : 'bg-sky-500/90'
-              }`}
-              style={{ width: `${hud.blueCharge}%` }}
-            />
-          </div>
+          {/* Blue charge bar removed */}
 
           {/* Gold Coin + Outlined Gold Count (directly below HP like video!) */}
           <div className="flex items-center gap-1.5 pl-0.5 pt-0.5">
@@ -3766,23 +4147,14 @@ export function BattleArena({
               )}
               <button
                 onClick={() => actionsRef.current?.attack()}
-                className={`relative w-14 h-14 sm:w-[72px] sm:h-[72px] md:w-20 md:h-20 rounded-full flex items-center justify-center active:scale-90 transition-transform cursor-pointer ${
-                  hud.blueCharge >= 100 ? 'ring-4 ring-sky-300 shadow-[0_0_22px_rgba(56,189,248,0.8)]' : ''
-                }`}
+                className="relative w-14 h-14 sm:w-[72px] sm:h-[72px] md:w-20 md:h-20 rounded-full flex items-center justify-center active:scale-90 transition-transform cursor-pointer"
                 title="Đánh thường [J / Space]"
               >
                 <img
-                  src={hud.blueCharge >= 100 ? GAME_ASSETS.btnBlue : GAME_ASSETS.btnAttackYellow}
+                  src={GAME_ASSETS.btnAttackYellow}
                   alt="Đánh"
                   className="absolute inset-0 w-full h-full object-contain drop-shadow-[0_4px_6px_rgba(0,0,0,0.8)] pointer-events-none"
                 />
-                {hud.blueCharge >= 100 && (
-                  <img
-                    src={GAME_ASSETS.iconSlashAttack}
-                    alt=""
-                    className="relative z-10 w-8 h-8 sm:w-10 sm:h-10 object-contain mix-blend-screen pointer-events-none"
-                  />
-                )}
               </button>
             </div>
           </div>
@@ -3882,11 +4254,20 @@ export function BattleArena({
         )}
       </div>
 
-      {/* Subtle single-line keyboard legend below the arcade canvas */}
+      {/* Subtle single-line keyboard / gamepad legend below the arcade canvas */}
       <div className="w-full max-w-[1040px] mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 px-2">
-        <span>
-          <strong className="text-slate-300">WASD/↑↓←→</strong> di chuyển · <strong className="text-amber-300/90">J/Space</strong> đánh · <strong className="text-rose-300/90">K/Shift</strong> né · <strong className="text-sky-300/90">Z/X/C</strong> đổi vũ khí · <strong className="text-slate-300">Q/E</strong> kỹ năng · <strong className="text-slate-300">P</strong> tạm dừng
-        </span>
+        {gamepadConnected ? (
+          <span className="inline-flex flex-wrap items-center gap-1.5">
+            <Gamepad2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <span>
+              <strong className="text-slate-300">LS/D-Pad</strong> di chuyển · <strong className="text-amber-300/90">A/X/RT</strong> đánh · <strong className="text-rose-300/90">B/RB</strong> né · <strong className="text-sky-300/90">Y/LB</strong> kỹ năng 1 · <strong className="text-sky-300/90">LT</strong> kỹ năng 2 · <strong className="text-slate-300">Start</strong> tạm dừng
+            </span>
+          </span>
+        ) : (
+          <span>
+            <strong className="text-slate-300">WASD/↑↓←→</strong> di chuyển · <strong className="text-amber-300/90">J/Space</strong> đánh · <strong className="text-rose-300/90">K/Shift</strong> né · <strong className="text-sky-300/90">Z/X/C</strong> đổi vũ khí · <strong className="text-slate-300">Q/E</strong> kỹ năng · <strong className="text-slate-300">P</strong> tạm dừng
+          </span>
+        )}
         <span className="font-mono-num text-slate-400">
           {mode === 'ENDLESS' ? 'ARENA' : `STAGE ${stage}`} · {stats.weapon.name}
         </span>

@@ -4,6 +4,7 @@ import {
   ArsenalWeaponCategory,
   ArsenalWeaponDef,
   EnemyType,
+  WeaponShaftSpec,
   WeaponSwapId,
 } from './types';
 import { WeaponSlashStyle } from './engineTypes';
@@ -16,6 +17,109 @@ export const WEAPON_CATEGORY_LABELS: Record<ArsenalWeaponCategory | 'all', strin
   hammer: 'Búa',
   dagger: 'Đao',
 };
+
+export type WeaponAttackShape = 'arc' | 'thrust' | 'chop' | 'circle' | 'ranged';
+
+export interface WeaponArchetypeProfile {
+  category: ArsenalWeaponCategory;
+  label: string;
+  /** Multiplier on base attack lock duration (< 1 = faster, > 1 = slower) */
+  speedLockMult: number;
+  /** Minimum attack lock floor (seconds) so archetypes remain distinct at Legendary tier */
+  minAttackLockSec: number;
+  /** Multiplier on player attack damage per hit */
+  damageMult: number;
+  /** Multiplier on weapon reachBonus when computing effective reach */
+  reachMult: number;
+  /** Base reach (px) before reachBonus & blue strike bonus */
+  baseReach: number;
+  /** Vertical lane hit tolerance (px) */
+  yRange: number;
+  /** Multiplier on knockback impulse */
+  knockbackMult: number;
+  /** Hitbox shape & attack behavior */
+  shape: WeaponAttackShape;
+  /** Compact plain-Vietnamese trait summary shown in the Armory */
+  traitShort: string;
+}
+
+export const WEAPON_ARCHETYPE_PROFILES: Record<ArsenalWeaponCategory, WeaponArchetypeProfile> = {
+  sword: {
+    category: 'sword',
+    label: 'Kiếm',
+    speedLockMult: 1.0,
+    minAttackLockSec: 0.34,
+    damageMult: 1.0,
+    reachMult: 1.0,
+    baseReach: 84,
+    yRange: 50,
+    knockbackMult: 1.0,
+    shape: 'arc',
+    traitShort: 'Tốc vừa · ST vừa · Cung vừa',
+  },
+  spear: {
+    category: 'spear',
+    label: 'Thương',
+    speedLockMult: 0.68,
+    minAttackLockSec: 0.24,
+    damageMult: 0.76,
+    reachMult: 1.48,
+    baseReach: 102,
+    yRange: 40,
+    knockbackMult: 0.85,
+    shape: 'thrust',
+    traitShort: 'Tốc cao · ST nhỏ · Đâm xa xuyên hàng',
+  },
+  axe: {
+    category: 'axe',
+    label: 'Rìu',
+    speedLockMult: 1.26,
+    minAttackLockSec: 0.48,
+    damageMult: 1.38,
+    reachMult: 0.78,
+    baseReach: 64,
+    yRange: 52,
+    knockbackMult: 1.28,
+    shape: 'chop',
+    traitShort: 'Tốc chậm · ST cao · Bổ gần lực mạnh',
+  },
+  hammer: {
+    category: 'hammer',
+    label: 'Búa',
+    speedLockMult: 1.52,
+    minAttackLockSec: 0.62,
+    damageMult: 1.42,
+    reachMult: 0.85,
+    baseReach: 72,
+    yRange: 58,
+    knockbackMult: 0,
+    shape: 'circle',
+    traitShort: 'Rất chậm · ST cao · Đập tròn 360° (không đẩy lùi)',
+  },
+  dagger: {
+    category: 'dagger',
+    label: 'Đao',
+    speedLockMult: 0.98,
+    minAttackLockSec: 0.34,
+    damageMult: 0.76,
+    reachMult: 1.0,
+    baseReach: 420,
+    yRange: 46,
+    knockbackMult: 0.78,
+    shape: 'ranged',
+    traitShort: 'Tốc vừa · ST nhỏ · Phóng xa xuyên quái',
+  },
+};
+
+export function resolveEffectiveWeaponCategory(
+  weapon: ArsenalWeaponDef,
+  activeSwap: 'default' | WeaponSwapId
+): ArsenalWeaponCategory {
+  if (activeSwap === 'spear') return 'spear';
+  if (activeSwap === 'twinblade') return 'dagger';
+  if (activeSwap === 'greatsword') return 'axe';
+  return weapon.category;
+}
 
 export const WEAPON_RARITY_META: Record<
   ArsenalRarity,
@@ -56,13 +160,14 @@ export const WEAPON_RARITY_SCALING: Record<
   { costMult: number; atkMult: number; critMult: number; reachMult: number; kbMult: number; speedBonusAdd: number }
 > = {
   common: { costMult: 1.0, atkMult: 1.0, critMult: 1.0, reachMult: 1.0, kbMult: 1.0, speedBonusAdd: 0 },
-  rare: { costMult: 2.2, atkMult: 2.0, critMult: 1.35, reachMult: 1.15, kbMult: 1.08, speedBonusAdd: 2 },
-  epic: { costMult: 5.5, atkMult: 4.2, critMult: 1.7, reachMult: 1.28, kbMult: 1.15, speedBonusAdd: 4 },
-  legendary: { costMult: 14.0, atkMult: 9.0, critMult: 2.1, reachMult: 1.4, kbMult: 1.25, speedBonusAdd: 6 },
+  rare: { costMult: 3.0, atkMult: 2.4, critMult: 1.45, reachMult: 1.18, kbMult: 1.1, speedBonusAdd: 4 },
+  epic: { costMult: 13.0, atkMult: 8.8, critMult: 2.1, reachMult: 1.34, kbMult: 1.2, speedBonusAdd: 9 },
+  legendary: { costMult: 42.0, atkMult: 27.0, critMult: 2.6, reachMult: 1.48, kbMult: 1.32, speedBonusAdd: 16 },
 };
 
 function roundPrice(raw: number): number {
   if (raw <= 0) return 0;
+  if (raw >= 100000) return Math.round(raw / 500) * 500;
   if (raw >= 10000) return Math.round(raw / 100) * 100;
   if (raw >= 1000) return Math.round(raw / 50) * 50;
   return Math.round(raw / 10) * 10;
@@ -1623,14 +1728,71 @@ const RAW_ARSENAL_WEAPONS: ArsenalWeaponDef[] = [
   },
 ];
 
+// Real companion shaft mid (npc_{N+1}) and handle/butt (npc_{N+2}) sprites measured 1:1 from PNG pixels
+export const HEAD_SHAFT_SPECS: Record<number, WeaponShaftSpec> = {
+  1036: { midUrl: '/assets/aistudio/npc_1037_cc55ecbe.png', endUrl: '/assets/aistudio/npc_1038_0c26601f.png', sockX: 0.953, sockY: 0.224, midMinX: 1, midMidY: 5, midSeamR: 15, endSeamL: 5, endMaxX: 31, endMidY: 6.5, grip: 0.72 },
+  1039: { midUrl: '/assets/aistudio/npc_1040_948eea20.png', endUrl: '/assets/aistudio/npc_1041_13713579.png', sockX: 0.957, sockY: 0.197, midMinX: 1, midMidY: 6, midSeamR: 15, endSeamL: 3, endMaxX: 30, endMidY: 6, grip: 0.72 },
+  1042: { midUrl: '/assets/aistudio/npc_1043_38006ce9.png', endUrl: '/assets/aistudio/npc_1044_efb3aafb.png', sockX: 0.946, sockY: 0.176, midMinX: 1, midMidY: 5, midSeamR: 15, endSeamL: 4, endMaxX: 30, endMidY: 4.5, grip: 0.72 },
+  1045: { midUrl: '/assets/aistudio/npc_1046_6d465c9e.png', endUrl: '/assets/aistudio/npc_1047_2bf5e254.png', sockX: 0.967, sockY: 0.218, midMinX: 1, midMidY: 5.5, midSeamR: 13, endSeamL: 4, endMaxX: 32, endMidY: 5.5, grip: 0.72 },
+  1048: { midUrl: '/assets/aistudio/npc_1049_28b93338.png', endUrl: '/assets/aistudio/npc_1050_fdac20c8.png', sockX: 0.964, sockY: 0.483, midMinX: 1, midMidY: 5, midSeamR: 14, endSeamL: 5, endMaxX: 32, endMidY: 5, grip: 0.72 },
+  1051: { midUrl: '/assets/aistudio/npc_1052_34f4ce0b.png', endUrl: '/assets/aistudio/npc_1053_283d4437.png', sockX: 0.984, sockY: 0.483, midMinX: 1, midMidY: 5, midSeamR: 14, endSeamL: 5, endMaxX: 32, endMidY: 5, grip: 0.72 },
+  1054: { midUrl: '/assets/aistudio/npc_1055_8a2a4652.png', endUrl: '/assets/aistudio/npc_1056_a918d781.png', sockX: 0.984, sockY: 0.473, midMinX: 1, midMidY: 5, midSeamR: 14, endSeamL: 5, endMaxX: 31, endMidY: 5, grip: 0.72 },
+  1057: { midUrl: '/assets/aistudio/npc_1058_e1b16f96.png', endUrl: '/assets/aistudio/npc_1059_7c90eff9.png', sockX: 0.97, sockY: 0.478, midMinX: 1, midMidY: 5.5, midSeamR: 14, endSeamL: 4, endMaxX: 31, endMidY: 5.5, grip: 0.72 },
+  1060: { midUrl: '/assets/aistudio/npc_1061_8a171ead.png', endUrl: '/assets/aistudio/npc_1062_aa1408c2.png', sockX: 0.901, sockY: 0.478, midMinX: 1, midMidY: 5.5, midSeamR: 13, endSeamL: 3, endMaxX: 31, endMidY: 5.5, grip: 0.72 },
+  1063: { midUrl: '/assets/aistudio/npc_1064_0c22c692.png', endUrl: '/assets/aistudio/npc_1065_8915e223.png', sockX: 0.96, sockY: 0.463, midMinX: 1, midMidY: 4.5, midSeamR: 15, endSeamL: 4, endMaxX: 31, endMidY: 4.5, grip: 0.72 },
+  1066: { midUrl: '/assets/aistudio/npc_1067_5ac98c0f.png', endUrl: '/assets/aistudio/npc_1068_44b30222.png', sockX: 0.957, sockY: 0.463, midMinX: 1, midMidY: 5.5, midSeamR: 13, endSeamL: 3, endMaxX: 31, endMidY: 5.5, grip: 0.72 },
+  1069: { midUrl: '/assets/aistudio/npc_1070_f2d273f3.png', endUrl: '/assets/aistudio/npc_1071_9bc3a5fe.png', sockX: 0.967, sockY: 0.59, midMinX: 1, midMidY: 5.5, midSeamR: 13, endSeamL: 3, endMaxX: 31, endMidY: 7, grip: 0.72 },
+  1072: { midUrl: '/assets/aistudio/npc_1073_4d4275c8.png', endUrl: '/assets/aistudio/npc_1074_0c446866.png', sockX: 0.957, sockY: 0.487, midMinX: 1, midMidY: 5, midSeamR: 14, endSeamL: 4, endMaxX: 31, endMidY: 5, grip: 0.72 },
+  1075: { midUrl: '/assets/aistudio/npc_1076_63197622.png', endUrl: '/assets/aistudio/npc_1077_321a1cd2.png', sockX: 0.981, sockY: 0.59, midMinX: 1, midMidY: 5.5, midSeamR: 13, endSeamL: 3, endMaxX: 31, endMidY: 5.5, grip: 0.72 },
+  1078: { midUrl: '/assets/aistudio/npc_1079_da4e6842.png', endUrl: '/assets/aistudio/npc_1080_acc1da15.png', sockX: 0.964, sockY: 0.48, midMinX: 3, midMidY: 5, midSeamR: 15, endSeamL: 3, endMaxX: 31, endMidY: 5, grip: 0.72 },
+  1081: { midUrl: '/assets/aistudio/npc_1082_84afaa9e.png', endUrl: '/assets/aistudio/npc_1083_5bce5d08.png', sockX: 0.966, sockY: 0.518, midMinX: 1, midMidY: 5, midSeamR: 14, endSeamL: 4, endMaxX: 31, endMidY: 5, grip: 0.72 },
+  1084: { midUrl: '/assets/aistudio/npc_1085_e5d379c4.png', endUrl: '/assets/aistudio/npc_1086_38b4bbb4.png', sockX: 0.937, sockY: 0.464, midMinX: 1, midMidY: 6, midSeamR: 14, endSeamL: 3, endMaxX: 24, endMidY: 5.5, grip: 0.36, shaftLenScale: 2.15, normalizedTargetH: 7.0 },
+  1087: { midUrl: '/assets/aistudio/npc_1088_f22ed302.png', endUrl: '/assets/aistudio/npc_1089_5a27239b.png', sockX: 0.97, sockY: 0.48, midMinX: 1, midMidY: 5.5, midSeamR: 15, endSeamL: 3, endMaxX: 23, endMidY: 5.5, grip: 0.36, shaftLenScale: 2.3, normalizedTargetH: 11.5 },
+  1090: { midUrl: '/assets/aistudio/npc_1091_764a45c9.png', endUrl: '/assets/aistudio/npc_1092_031014d2.png', sockX: 0.961, sockY: 0.5, midMinX: 1, midMidY: 4.5, midSeamR: 14, endSeamL: 4, endMaxX: 23, endMidY: 4.5, grip: 0.36, shaftLenScale: 2.3, normalizedTargetH: 8.7 },
+  1093: { midUrl: '/assets/aistudio/npc_1094_afbd2efa.png', endUrl: '/assets/aistudio/npc_1095_991ff8b0.png', sockX: 0.956, sockY: 0.519, midMinX: 1, midMidY: 4.5, midSeamR: 15, endSeamL: 4, endMaxX: 25, endMidY: 4.5, grip: 0.36, shaftLenScale: 2.3, normalizedTargetH: 12.0 },
+  1096: { midUrl: '/assets/aistudio/npc_1097_f9692c47.png', endUrl: '/assets/aistudio/npc_1098_3c69a9fd.png', sockX: 0.975, sockY: 0.528, midMinX: 1, midMidY: 4.5, midSeamR: 15, endSeamL: 3, endMaxX: 22, endMidY: 4.5, grip: 0.36, shaftLenScale: 2.3, normalizedTargetH: 8.3 },
+  1099: { midUrl: '/assets/aistudio/npc_1100_b3d21f3b.png', endUrl: '/assets/aistudio/npc_1101_9428529c.png', sockX: 0.969, sockY: 0.517, midMinX: 1, midMidY: 5.5, midSeamR: 14, endSeamL: 4, endMaxX: 37, endMidY: 5.5, grip: 0.36, shaftLenScale: 1.75, normalizedTargetH: 13.3 },
+  1102: { midUrl: '/assets/aistudio/npc_1103_16a6ab1f.png', endUrl: '/assets/aistudio/npc_1104_5a881261.png', sockX: 0.979, sockY: 0.514, midMinX: 1, midMidY: 5.5, midSeamR: 14, endSeamL: 3, endMaxX: 36, endMidY: 6.5, grip: 0.36, shaftLenScale: 1.74, normalizedTargetH: 16.6 },
+  1105: { midUrl: '/assets/aistudio/npc_1106_a237f267.png', endUrl: '/assets/aistudio/npc_1107_705b5eb6.png', sockX: 0.978, sockY: 0.5, midMinX: 1, midMidY: 5.5, midSeamR: 14, endSeamL: 4, endMaxX: 36, endMidY: 6, grip: 0.36, shaftLenScale: 1.79, normalizedTargetH: 19.3 },
+  1108: { midUrl: '/assets/aistudio/npc_1109_fac92f20.png', endUrl: '/assets/aistudio/npc_1110_c9bb2f05.png', sockX: 0.967, sockY: 0.721, midMinX: 1, midMidY: 5.5, midSeamR: 14, endSeamL: 4, endMaxX: 37, endMidY: 5.5, grip: 0.36, shaftLenScale: 1.75, normalizedTargetH: 15.6 },
+  1111: { midUrl: '/assets/aistudio/npc_1112_5edb1b10.png', endUrl: '/assets/aistudio/npc_1113_d4558bd4.png', sockX: 0.962, sockY: 0.597, midMinX: 1, midMidY: 5.5, midSeamR: 14, endSeamL: 3, endMaxX: 36, endMidY: 5.5, grip: 0.36, shaftLenScale: 1.74, normalizedTargetH: 14.3 },
+  1114: { midUrl: '/assets/aistudio/npc_1115_a5009ec2.png', endUrl: '/assets/aistudio/npc_1116_2df8c8de.png', sockX: 0.975, sockY: 0.591, midMinX: 1, midMidY: 6, midSeamR: 14, endSeamL: 4, endMaxX: 37, endMidY: 6, grip: 0.36, shaftLenScale: 1.91, normalizedTargetH: 13.9 },
+  1117: { midUrl: '/assets/aistudio/npc_1118_ffe28822.png', endUrl: '/assets/aistudio/npc_1119_2ffd0787.png', sockX: 0.98, sockY: 0.561, midMinX: 1, midMidY: 5.5, midSeamR: 14, endSeamL: 3, endMaxX: 36, endMidY: 5.5, grip: 0.36, shaftLenScale: 1.75, normalizedTargetH: 18.9 },
+  1120: { midUrl: '/assets/aistudio/npc_1121_6b682521.png', endUrl: '/assets/aistudio/npc_1122_fdac5d1a.png', sockX: 0.981, sockY: 0.523, midMinX: 1, midMidY: 5, midSeamR: 15, endSeamL: 5, endMaxX: 37, endMidY: 6, grip: 0.36, shaftLenScale: 1.91, normalizedTargetH: 18.5 },
+  1157: { midUrl: '/assets/aistudio/npc_1158_056b5823.png', endUrl: '/assets/aistudio/npc_1159_b3d653c8.png', sockX: 0.971, sockY: 0.5, midMinX: 1, midMidY: 5.5, midSeamR: 14, endSeamL: 3, endMaxX: 30, endMidY: 4.5, grip: 0.72 },
+  1160: { midUrl: '/assets/aistudio/npc_1161_4451163a.png', endUrl: '/assets/aistudio/npc_1162_912ba158.png', sockX: 0.929, sockY: 0.493, midMinX: 1, midMidY: 6, midSeamR: 14, endSeamL: 3, endMaxX: 30, endMidY: 3.5, grip: 0.72 },
+  1163: { midUrl: '/assets/aistudio/npc_1164_42a55a43.png', endUrl: '/assets/aistudio/npc_1165_fcec36ca.png', sockX: 0.969, sockY: 0.37, midMinX: 1, midMidY: 5.5, midSeamR: 13, endSeamL: 3, endMaxX: 31, endMidY: 7, grip: 0.72 },
+  1166: { midUrl: '/assets/aistudio/npc_1167_098ff572.png', endUrl: '/assets/aistudio/npc_1168_40a43ea9.png', sockX: 0.947, sockY: 0.224, midMinX: 1, midMidY: 5, midSeamR: 14, endSeamL: 3, endMaxX: 31, endMidY: 6.5, grip: 0.72 },
+  1169: { midUrl: '/assets/aistudio/npc_1170_12b00394.png', endUrl: '/assets/aistudio/npc_1171_87e86e73.png', sockX: 0.944, sockY: 0.5, midMinX: 1, midMidY: 6.5, midSeamR: 13, endSeamL: 4, endMaxX: 32, endMidY: 6.5, grip: 0.72 },
+  1172: { midUrl: '/assets/aistudio/npc_1173_50a5dd86.png', endUrl: '/assets/aistudio/npc_1174_011ff503.png', sockX: 0.969, sockY: 0.5, midMinX: 1, midMidY: 4, midSeamR: 15, endSeamL: 2, endMaxX: 28, endMidY: 5, grip: 0.72 },
+  1175: { midUrl: '/assets/aistudio/npc_1176_95ca3c3a.png', endUrl: '/assets/aistudio/npc_1177_351f4ad6.png', sockX: 0.956, sockY: 0.519, midMinX: 1, midMidY: 5, midSeamR: 15, endSeamL: 3, endMaxX: 26, endMidY: 5, grip: 0.36, shaftLenScale: 2.3, normalizedTargetH: 10.9 },
+  1178: { midUrl: '/assets/aistudio/npc_1179_b77340b1.png', endUrl: '/assets/aistudio/npc_1180_49179e94.png', sockX: 0.957, sockY: 0.603, midMinX: 1, midMidY: 5.5, midSeamR: 14, endSeamL: 2, endMaxX: 25, endMidY: 5.5, grip: 0.36, shaftLenScale: 2.28, normalizedTargetH: 15.6 },
+  1181: { midUrl: '/assets/aistudio/npc_1182_ce19b8d6.png', endUrl: '/assets/aistudio/npc_1183_0c2c1498.png', sockX: 0.959, sockY: 0.483, midMinX: 2, midMidY: 5, midSeamR: 15, endSeamL: 2, endMaxX: 25, endMidY: 4.5, grip: 0.36, shaftLenScale: 2.05, normalizedTargetH: 14.8 },
+  1184: { midUrl: '/assets/aistudio/npc_1185_52abe51d.png', endUrl: '/assets/aistudio/npc_1186_14a57fc1.png', sockX: 0.965, sockY: 0.533, midMinX: 1, midMidY: 4, midSeamR: 14, endSeamL: 3, endMaxX: 24, endMidY: 5, grip: 0.36, shaftLenScale: 2.06, normalizedTargetH: 16.2 },
+  1187: { midUrl: '/assets/aistudio/npc_1188_7d93536e.png', endUrl: '/assets/aistudio/npc_1189_161d5461.png', sockX: 0.962, sockY: 0.49, midMinX: 2, midMidY: 5.5, midSeamR: 15, endSeamL: 2, endMaxX: 33, endMidY: 3.5, grip: 0.36, shaftLenScale: 1.92, normalizedTargetH: 22.0 },
+  1190: { midUrl: '/assets/aistudio/npc_1191_b9328fbd.png', endUrl: '/assets/aistudio/npc_1192_0dfbc2bb.png', sockX: 0.976, sockY: 0.462, midMinX: 1, midMidY: 4, midSeamR: 14, endSeamL: 2, endMaxX: 33, endMidY: 4, grip: 0.36, shaftLenScale: 1.56, normalizedTargetH: 21.1 },
+};
+
+export function getShaftSpecForUrl(url: string): WeaponShaftSpec | undefined {
+  const m = url.match(/npc_(\d+)_/);
+  if (!m) return undefined;
+  return HEAD_SHAFT_SPECS[parseInt(m[1], 10)];
+}
+
 export const ARSENAL_WEAPONS: ArsenalWeaponDef[] = RAW_ARSENAL_WEAPONS.map((w) => {
   const sc = WEAPON_RARITY_SCALING[w.rarity];
+  const shaftSpec = w.isHeadOnly ? getShaftSpecForUrl(w.spriteUrl) : undefined;
   return {
     ...w,
+    shaftSpec,
+    headOffsetYRatio: shaftSpec ? shaftSpec.sockY : w.headOffsetYRatio,
     cost: roundPrice(w.cost * sc.costMult),
     atkBonus: Math.round(w.atkBonus * sc.atkMult),
-    critBonusPct: Math.min(40, Math.round(w.critBonusPct * sc.critMult)),
-    speedBonusPct: w.speedBonusPct >= 0 ? w.speedBonusPct + sc.speedBonusAdd : w.speedBonusPct,
+    critBonusPct: Math.min(55, Math.round(w.critBonusPct * sc.critMult)),
+    speedBonusPct:
+      w.speedBonusPct >= 0
+        ? w.speedBonusPct + sc.speedBonusAdd
+        : w.speedBonusPct + Math.round(sc.speedBonusAdd * 0.6),
     reachBonus: Math.round(w.reachBonus * sc.reachMult),
     knockbackMult: Number((w.knockbackMult * sc.kbMult).toFixed(2)),
   };
@@ -1675,6 +1837,7 @@ export interface EnemyArsenalAssetDef {
   key: string;
   url: string;
   isHeadOnly?: boolean;
+  shaftSpec?: WeaponShaftSpec;
   shaftColor?: string;
   shaftTrimColor?: string;
   shaftLength?: number;
@@ -1746,7 +1909,7 @@ export const ENEMY_ARSENAL_HELMETS: Record<
   helmEmeraldHorn: { url: '/assets/aistudio/npc_952_0cb276bb.png', targetH: 24, offsetY: 0 },
   helmBoneMultiHorn: { url: '/assets/aistudio/npc_954_5fc85d9c.png', targetH: 27, offsetY: 1 },
   helmMintVisor: { url: '/assets/aistudio/npc_957_d9fc6deb.png', targetH: 23, offsetY: 1 },
-  helmMintKnight: { url: '/assets/aistudio/npc_958_c35b3ff6.png', targetH: 24, offsetY: 1 },
+  helmMintKnight: { url: '/assets/aistudio/npc_958_c35b3ff6.png', targetH: 24, offsetX: -2.8, offsetY: 1.5 },
   helmGoldDragonJaw: { url: '/assets/aistudio/npc_966_afacd05e.png', targetH: 25, offsetY: 1 },
   helmShadowBand: { url: '/assets/aistudio/npc_970_40f87ef0.png', targetH: 20, offsetY: -2 },
   helmShadowCrest: { url: '/assets/aistudio/npc_971_e4f368eb.png', targetH: 22, offsetY: -1 },
@@ -1858,11 +2021,9 @@ export function resolveWeaponSlashStyle(
       if (isBlueStrike) return isRedTheme ? 'red_thrust' : 'cyan_spear';
       return isRedTheme ? 'red_thrust' : swingIndex % 2 === 0 ? 'blue_thrust' : 'cyan_spear';
     case 'axe':
-      if (isBlueStrike) return isRedTheme ? 'red_jaw' : 'cyan_jaw';
-      return isRedTheme ? 'red_slam' : 'blue_slam';
+      return isRedTheme ? 'axe_chop_red' : 'axe_chop_blue';
     case 'hammer':
-      if (isBlueStrike) return isRedTheme ? 'red_heavy' : 'blue_slam';
-      return isRedTheme ? 'red_slam' : 'blue_slam';
+      return 'hammer_slam';
     case 'dagger':
       if (isBlueStrike) return isRedTheme ? 'red_slash' : 'cyan_double';
       return swingIndex % 2 === 0 ? 'white_flurry' : 'wolf_claw';
@@ -1889,7 +2050,6 @@ export const SHURIKEN_SPRITE_URLS = {
 
 export interface ResolvedEnemyGear {
   legacyHelmet?: NpcSpriteKey;
-  legacyArmor?: NpcSpriteKey;
   legacyWeapon?: NpcSpriteKey;
   legacyWeaponTargetH?: number;
   arsenalHelmetKey?: string;
@@ -1916,7 +2076,6 @@ export function resolveEnemyArsenalGear(
       if (v === 0) {
         return {
           legacyHelmet: 'gearHelmDarth',
-          legacyArmor: 'gearArmorDarth',
           legacyWeapon: 'gearSaberFull',
           legacyWeaponTargetH: 13,
         };
@@ -1924,104 +2083,89 @@ export function resolveEnemyArsenalGear(
       if (v === 1) {
         return {
           arsenalHelmetKey: 'helmGoldSpartan',
-          legacyArmor: 'gearArmorViking',
           arsenalWeaponKey: 'wAxeGold',
         };
       }
       if (v === 2) {
         return {
           arsenalHelmetKey: 'helmDragonRed',
-          legacyArmor: 'gearArmorDarth',
           arsenalWeaponKey: 'wSwordLava',
         };
       }
       if (v === 3) {
         return {
           arsenalHelmetKey: 'helmGoldLion',
-          legacyArmor: 'gearArmorViking',
           arsenalWeaponKey: 'wHammerGold',
         };
       }
       if (v === 4) {
         return {
           arsenalHelmetKey: 'helmDemonHorn',
-          legacyArmor: 'gearArmorDarth',
           arsenalWeaponKey: 'wAxeCrimson',
         };
       }
       if (v === 5) {
         return {
           arsenalHelmetKey: 'helmGoldEagle',
-          legacyArmor: 'gearArmorViking',
           arsenalWeaponKey: 'wSpearFlame',
         };
       }
       if (v === 6) {
         return {
           arsenalHelmetKey: 'helmCrimsonBoss',
-          legacyArmor: 'gearArmorDarth',
           arsenalWeaponKey: 'wSwordSawtooth',
         };
       }
       if (v === 7) {
         return {
           arsenalHelmetKey: 'helmGoldSpike',
-          legacyArmor: 'gearArmorViking',
           arsenalWeaponKey: 'wAxeGold',
         };
       }
       if (v === 8) {
         return {
           arsenalHelmetKey: 'helmSkullHorn',
-          legacyArmor: 'gearArmorDarth',
           arsenalWeaponKey: 'wSwordVoid',
         };
       }
       if (v === 9) {
         return {
           arsenalHelmetKey: 'helmCrimsonDemonLord',
-          legacyArmor: 'gearArmorDarth',
           arsenalWeaponKey: 'wSwordLava',
         };
       }
       if (v === 10) {
         return {
           arsenalHelmetKey: 'helmPurpleDragon',
-          legacyArmor: 'gearArmorDarth',
           arsenalWeaponKey: 'wSwordPurpleSaw',
         };
       }
       if (v === 11) {
         return {
           arsenalHelmetKey: 'helmGoldDragonJaw',
-          legacyArmor: 'gearArmorViking',
           arsenalWeaponKey: 'wHammerPinkCrystal',
         };
       }
       if (v === 12) {
         return {
           arsenalHelmetKey: 'helmGoldCobra',
-          legacyArmor: 'gearArmorViking',
           arsenalWeaponKey: 'wStaffCobra',
         };
       }
       if (v === 13) {
         return {
           arsenalHelmetKey: 'helmBoneMultiHorn',
-          legacyArmor: 'gearArmorDarth',
           arsenalWeaponKey: 'wBoneClub',
         };
       }
       if (v === 14) {
         return {
           arsenalHelmetKey: 'helmSilverGoldPlume',
-          legacyArmor: 'gearArmorViking',
           arsenalWeaponKey: 'wSpearSilverGlaive',
         };
       }
       return {
         arsenalHelmetKey: 'helmValkyrieGold',
-        legacyArmor: 'gearArmorDarth',
         arsenalWeaponKey: 'wSwordAzureWing',
       };
     }
@@ -2106,7 +2250,6 @@ export function resolveEnemyArsenalGear(
       if (isElite) {
         return {
           arsenalHelmetKey: 'helmBombIron',
-          legacyArmor: 'gearArmorDarth',
           arsenalWeaponKey:
             bVar === 0 ? 'wBombRed' : bVar === 1 ? 'wBombSpike' : bVar === 2 ? 'wBombRedStripe' : 'wBombGoldBand',
         };
@@ -2142,7 +2285,6 @@ export function resolveEnemyArsenalGear(
     case 'burrower': {
       return {
         arsenalHelmetKey: 'helmDrillMiner',
-        legacyArmor: isElite ? 'gearArmorViking' : undefined,
         arsenalWeaponKey: isElite ? 'wHammerIron' : undefined,
         fallbackCanvasPickaxe: !isElite,
       };
@@ -2152,28 +2294,28 @@ export function resolveEnemyArsenalGear(
     default: {
       if (isElite) {
         const eVar = id % 22;
-        if (eVar === 0) return { arsenalHelmetKey: 'helmSpartanBlue', legacyArmor: 'gearArmorViking', arsenalWeaponKey: 'wSwordCrimson' };
-        if (eVar === 1) return { arsenalHelmetKey: 'helmDarkWolf', legacyArmor: 'gearArmorDarth', arsenalWeaponKey: 'wAxeDouble' };
-        if (eVar === 2) return { arsenalHelmetKey: 'helmSamurai', legacyArmor: 'gearArmorDarth', arsenalWeaponKey: 'wSwordKatana' };
-        if (eVar === 3) return { arsenalHelmetKey: 'helmGoldHorn', legacyArmor: 'gearArmorViking', arsenalWeaponKey: 'wSpearDragon' };
-        if (eVar === 4) return { legacyHelmet: 'gearHelmViking', legacyArmor: 'gearArmorViking', legacyWeapon: 'gearSaberFull', legacyWeaponTargetH: 12 };
-        if (eVar === 5) return { arsenalHelmetKey: 'helmPurpleCrown', legacyArmor: 'gearArmorDarth', arsenalWeaponKey: 'wSwordVoid' };
-        if (eVar === 6) return { arsenalHelmetKey: 'helmTealBucket', legacyArmor: 'gearArmorViking', arsenalWeaponKey: 'wAxeCrystal' };
-        if (eVar === 7) return { arsenalHelmetKey: 'helmGoldDemon', legacyArmor: 'gearArmorDarth', arsenalWeaponKey: 'wSpearFlame' };
-        if (eVar === 8) return { arsenalHelmetKey: 'helmBluePlume', legacyArmor: 'gearArmorViking', arsenalWeaponKey: 'wSwordSawtooth' };
-        if (eVar === 9) return { arsenalHelmetKey: 'helmRedDragonGoggle', legacyArmor: 'gearArmorDarth', arsenalWeaponKey: 'wSwordCrimson' };
-        if (eVar === 10) return { arsenalHelmetKey: 'helmWingedBlue', legacyArmor: 'gearArmorViking', arsenalWeaponKey: 'wSpearDragon' };
-        if (eVar === 11) return { arsenalHelmetKey: 'helmEmeraldHorn', legacyArmor: 'gearArmorViking', arsenalWeaponKey: 'wSpearVenom' };
-        if (eVar === 12) return { arsenalHelmetKey: 'helmEmeraldSpike', legacyArmor: 'gearArmorDarth', arsenalWeaponKey: 'wBoneClub' };
-        if (eVar === 13) return { arsenalHelmetKey: 'helmMintKnight', legacyArmor: 'gearArmorViking', arsenalWeaponKey: 'wAxeFrostJade' };
-        if (eVar === 14) return { arsenalHelmetKey: 'helmSteelWingGem', legacyArmor: 'gearArmorViking', arsenalWeaponKey: 'wAxeSteelTwin' };
-        if (eVar === 15) return { arsenalHelmetKey: 'helmBlueValkyrie', legacyArmor: 'gearArmorViking', arsenalWeaponKey: 'wSapphireLance' };
-        if (eVar === 16) return { arsenalHelmetKey: 'helmShadowCrest', legacyArmor: 'gearArmorDarth', arsenalWeaponKey: 'wSwordPurpleSaw' };
-        if (eVar === 17) return { arsenalHelmetKey: 'helmSilverGoldPlume', legacyArmor: 'gearArmorViking', arsenalWeaponKey: 'wSpearSilverGlaive' };
-        if (eVar === 18) return { arsenalHelmetKey: 'helmPharaohGold', legacyArmor: 'gearArmorViking', arsenalWeaponKey: 'wStaffCobra' };
-        if (eVar === 19) return { arsenalHelmetKey: 'helmSteelGemVisor', legacyArmor: 'gearArmorViking', arsenalWeaponKey: 'wHammerBeak' };
-        if (eVar === 20) return { arsenalHelmetKey: 'helmBlueGuard', legacyArmor: 'gearArmorViking', arsenalWeaponKey: 'wSpearBarbed' };
-        return { arsenalHelmetKey: 'helmTealKnight', legacyArmor: 'gearArmorViking', arsenalWeaponKey: 'wSwordFrost' };
+        if (eVar === 0) return { arsenalHelmetKey: 'helmSpartanBlue', arsenalWeaponKey: 'wSwordCrimson' };
+        if (eVar === 1) return { arsenalHelmetKey: 'helmDarkWolf', arsenalWeaponKey: 'wAxeDouble' };
+        if (eVar === 2) return { arsenalHelmetKey: 'helmSamurai', arsenalWeaponKey: 'wSwordKatana' };
+        if (eVar === 3) return { arsenalHelmetKey: 'helmGoldHorn', arsenalWeaponKey: 'wSpearDragon' };
+        if (eVar === 4) return { legacyHelmet: 'gearHelmViking', legacyWeapon: 'gearSaberFull', legacyWeaponTargetH: 12 };
+        if (eVar === 5) return { arsenalHelmetKey: 'helmPurpleCrown', arsenalWeaponKey: 'wSwordVoid' };
+        if (eVar === 6) return { arsenalHelmetKey: 'helmTealBucket', arsenalWeaponKey: 'wAxeCrystal' };
+        if (eVar === 7) return { arsenalHelmetKey: 'helmGoldDemon', arsenalWeaponKey: 'wSpearFlame' };
+        if (eVar === 8) return { arsenalHelmetKey: 'helmBluePlume', arsenalWeaponKey: 'wSwordSawtooth' };
+        if (eVar === 9) return { arsenalHelmetKey: 'helmRedDragonGoggle', arsenalWeaponKey: 'wSwordCrimson' };
+        if (eVar === 10) return { arsenalHelmetKey: 'helmWingedBlue', arsenalWeaponKey: 'wSpearDragon' };
+        if (eVar === 11) return { arsenalHelmetKey: 'helmEmeraldHorn', arsenalWeaponKey: 'wSpearVenom' };
+        if (eVar === 12) return { arsenalHelmetKey: 'helmEmeraldSpike', arsenalWeaponKey: 'wBoneClub' };
+        if (eVar === 13) return { arsenalHelmetKey: 'helmMintKnight', arsenalWeaponKey: 'wAxeFrostJade' };
+        if (eVar === 14) return { arsenalHelmetKey: 'helmSteelWingGem', arsenalWeaponKey: 'wAxeSteelTwin' };
+        if (eVar === 15) return { arsenalHelmetKey: 'helmBlueValkyrie', arsenalWeaponKey: 'wSapphireLance' };
+        if (eVar === 16) return { arsenalHelmetKey: 'helmShadowCrest', arsenalWeaponKey: 'wSwordPurpleSaw' };
+        if (eVar === 17) return { arsenalHelmetKey: 'helmSilverGoldPlume', arsenalWeaponKey: 'wSpearSilverGlaive' };
+        if (eVar === 18) return { arsenalHelmetKey: 'helmPharaohGold', arsenalWeaponKey: 'wStaffCobra' };
+        if (eVar === 19) return { arsenalHelmetKey: 'helmSteelGemVisor', arsenalWeaponKey: 'wHammerBeak' };
+        if (eVar === 20) return { arsenalHelmetKey: 'helmBlueGuard', arsenalWeaponKey: 'wSpearBarbed' };
+        return { arsenalHelmetKey: 'helmTealKnight', arsenalWeaponKey: 'wSwordFrost' };
       }
 
       const gVar = id % 22;
@@ -2215,6 +2357,10 @@ export function getAllArsenalSpriteEntries(): Array<{ key: string; url: string }
   for (const w of ARSENAL_WEAPONS) {
     add(w.id, w.spriteUrl);
     add(w.spriteUrl, w.spriteUrl);
+    if (w.shaftSpec) {
+      add(w.shaftSpec.midUrl, w.shaftSpec.midUrl);
+      add(w.shaftSpec.endUrl, w.shaftSpec.endUrl);
+    }
   }
   for (const [k, v] of Object.entries(ENEMY_ARSENAL_HELMETS)) {
     add(k, v.url);
@@ -2223,6 +2369,11 @@ export function getAllArsenalSpriteEntries(): Array<{ key: string; url: string }
   for (const [k, v] of Object.entries(ENEMY_ARSENAL_WEAPONS)) {
     add(k, v.url);
     add(v.url, v.url);
+    const spec = v.isHeadOnly ? getShaftSpecForUrl(v.url) : undefined;
+    if (spec) {
+      add(spec.midUrl, spec.midUrl);
+      add(spec.endUrl, spec.endUrl);
+    }
   }
   add('shurikenWhite', SHURIKEN_SPRITE_URLS.white);
   add('shurikenRed', SHURIKEN_SPRITE_URLS.red);

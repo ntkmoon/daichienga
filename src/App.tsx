@@ -16,6 +16,7 @@ import {
   MAX_STAGE,
   persistSaveData,
 } from './game/constants';
+import { pollGamepad, resetGamepadState } from './game/gamepad';
 import { sound } from './game/sound';
 import {
   CostumeId,
@@ -50,6 +51,32 @@ export default function App() {
     persistSaveData(saveData);
     sound.setMuted(saveData.muted);
   }, [saveData]);
+
+  // Allow starting from the Title Screen or closing Options using a gamepad
+  useEffect(() => {
+    if (screen !== 'TITLE') return;
+    resetGamepadState();
+    let rafId = 0;
+    const loop = () => {
+      const gp = pollGamepad();
+      if (gp.connected) {
+        if (showOptions) {
+          if (gp.cancelPressed || gp.pausePressed) {
+            sound.dodge();
+            setConfirmReset(false);
+            setShowOptions(false);
+          }
+        } else if (gp.confirmPressed || gp.pausePressed) {
+          sound.dodge();
+          setScreen('UPGRADES');
+          return;
+        }
+      }
+      rafId = requestAnimationFrame(loop);
+    };
+    rafId = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(rafId);
+  }, [screen, showOptions]);
 
   const toggleMute = useCallback(() => {
     setSaveData((prev) => ({ ...prev, muted: !prev.muted }));
@@ -420,9 +447,9 @@ export default function App() {
 
   // Authentic Title Screen matching the trailer (bg_18 + top bg_20 banner + PLAY + orange Gear + Defense badge)
   return (
-    <div className="min-h-screen bg-[#07090d] text-slate-100 flex flex-col items-center justify-center p-2 sm:p-4 select-none">
+    <div className="h-dvh overflow-hidden bg-[#07090d] text-slate-100 flex flex-col items-center justify-center p-2 sm:p-3 gap-2 select-none">
       {/* Main 3:2 Arcade Title Frame matching video 0:02–0:06 */}
-      <div className="relative w-full max-w-[960px] aspect-[480/320] rounded-2xl overflow-hidden shadow-[0_24px_70px_rgba(0,0,0,0.85)] border-2 border-black bg-[#0a0d12]">
+      <div className="relative w-full max-w-[min(960px,calc((100dvh-84px)*1.5))] aspect-[480/320] rounded-2xl overflow-hidden shadow-[0_24px_70px_rgba(0,0,0,0.85)] border-2 border-black bg-[#0a0d12]">
         <img
           src={GAME_ASSETS.titleHeroBg}
           alt="Chicken Revolution: Warrior Hero"
@@ -501,7 +528,7 @@ export default function App() {
       </div>
 
       {/* Subtle compact progress summary underneath the arcade screen */}
-      <div className="mt-3 flex flex-wrap items-center justify-center gap-3 text-xs font-mono-num text-slate-400">
+      <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-xs font-mono-num text-slate-400">
         <GoldBadge amount={saveData.gold} size="sm" />
         <span aria-hidden="true">·</span>
         <span className="inline-flex items-center gap-1.5">

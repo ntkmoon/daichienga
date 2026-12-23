@@ -1,11 +1,12 @@
 import { CANVAS_HEIGHT, CANVAS_WIDTH, FLOOR_MIN_Y, NpcSpriteKey } from './constants';
 import { ArenaRenderState, CorpseEffect, EnemyEntity, WeaponSlashStyle } from './engineTypes';
 import { getEquippedHelmetDef } from './helmets';
-import { ArsenalHelmetDef, ArsenalWeaponDef, CostumeDef } from './types';
+import { ArsenalHelmetDef, ArsenalWeaponDef, CostumeDef, WeaponShaftSpec } from './types';
 import {
   ENEMY_ARSENAL_HELMETS,
   ENEMY_ARSENAL_WEAPONS,
   getEquippedWeaponDef,
+  getShaftSpecForUrl,
   getSwapWeaponDef,
   resolveEnemyArsenalGear,
 } from './weapons';
@@ -136,13 +137,14 @@ function drawRedGroundAura(
 }
 
 function getPlayerWeaponActionSprite(options: {
-  weaponType: 'sword' | 'katana' | 'spear' | 'greatsword' | 'twinblade';
+  weaponType: 'sword' | 'katana' | 'spear' | 'axe' | 'hammer' | 'greatsword' | 'twinblade';
   walkPhase: number;
   attackProgress: number;
   isSpinning?: boolean;
   isMoving?: boolean;
   isBlueStrike?: boolean;
   isDodge?: boolean;
+  swingIndex?: number;
   time: number;
 }): {
   key: NpcSpriteKey;
@@ -162,61 +164,180 @@ function getPlayerWeaponActionSprite(options: {
 
   const p = options.attackProgress;
   if (p > 0) {
-    // 1. SPEAR: coiled back at chest -> violent horizontal lunge thrust -> crisp retraction
+    // 1. SPEAR: rapid straight horizontal multi-thrust (high speed, alternating slight jab angle & long lunge)
     if (options.weaponType === 'spear') {
-      if (p < 0.22) {
-        const pullT = p / 0.22;
+      const altJab = (options.swingIndex ?? 0) % 2 === 1;
+      const jabYOffset = altJab ? -3.5 : 0.5;
+      const jabAngleOffset = altJab ? -0.05 : 0.02;
+      if (p < 0.16) {
+        const pullT = p / 0.16;
         return {
-          key: pullT < 0.45 ? 'heroStep2' : 'heroChargeGrip',
+          key: 'heroChargeGrip',
           targetH: 62,
-          handX: 18 - pullT * 12,
-          handY: -18 + pullT * 2,
-          lungeX: -5 * pullT,
-          swingOverrideAngle: -0.05,
+          handX: 20 - pullT * 8,
+          handY: -17 + jabYOffset * pullT,
+          lungeX: -9 * pullT,
+          swingOverrideAngle: 0.34 * (1 - pullT) + jabAngleOffset * pullT,
         };
       }
-      if (p < 0.58) {
-        const thrustT = Math.sin(((p - 0.22) / 0.36) * Math.PI);
+      if (p < 0.38) {
+        const rawT = (p - 0.16) / 0.22;
+        const thrustT = 1 - Math.pow(1 - rawT, 3);
         return {
-          key: p < 0.4 ? 'heroLungeThrust' : 'heroLungeThrustAlt',
+          key: altJab ? 'heroLungeThrustAlt' : 'heroLungeThrust',
           targetH: 62,
-          handX: 12 + thrustT * 16,
-          handY: -13 - thrustT * 2,
-          lungeX: 13 * thrustT,
-          swingOverrideAngle: 0.0,
+          handX: 12 + thrustT * 11,
+          handY: -14 + jabYOffset,
+          lungeX: -9 + thrustT * 42,
+          swingOverrideAngle: jabAngleOffset,
         };
       }
-      if (p < 0.8) {
-        const retT = (p - 0.58) / 0.22;
+      if (p < 0.68) {
+        const holdT = (p - 0.38) / 0.3;
         return {
-          key: 'divePeck3',
+          key: altJab ? 'heroLungeThrust' : 'heroLungeThrustAlt',
           targetH: 62,
-          handX: 18 - retT * 4,
-          handY: -13 - retT * 4,
-          lungeX: 6 * (1 - retT * 0.5),
-          swingOverrideAngle: 0.02,
+          handX: 23 - holdT * 5,
+          handY: -14 + jabYOffset * (1 - holdT * 0.4),
+          lungeX: 33 - holdT * 8,
+          swingOverrideAngle: jabAngleOffset * (1 - holdT * 0.5),
         };
       }
-      const recT = (p - 0.8) / 0.2;
+      const recT = (p - 0.68) / 0.32;
       return {
         key: 'heroChargeGrip',
         targetH: 62,
-        handX: 18 + recT * 3,
-        handY: -17 - recT * 1,
-        lungeX: 2 * (1 - recT),
-        swingOverrideAngle: -0.08 * recT,
+        handX: 20 - recT * 4,
+        handY: -17.5,
+        lungeX: 25 * (1 - recT),
+        swingOverrideAngle: 0.34 * recT,
       };
     }
 
-    // 2. GREATSWORD / AXE / HAMMER: hilt clamped to raised back wing (-23,-47 -> -25,-41) -> plunging cleave -> ground slam fist (+26,-11)
+    // 2. HAMMER: very slow heavy overhead windup with brief apex hang -> thunderous 360° ground slam
+    if (options.weaponType === 'hammer') {
+      if (p < 0.30) {
+        const wt = p / 0.30;
+        return {
+          key: 'swingRaise1',
+          targetH: 66,
+          handX: -19 - wt * 4,
+          handY: -41 - wt * 5,
+          lungeX: -5 * wt,
+          swingOverrideAngle: -1.85 - wt * 0.58,
+        };
+      }
+      if (p < 0.44) {
+        const wt = (p - 0.30) / 0.14;
+        return {
+          key: 'swingRaise2',
+          targetH: 66,
+          handX: -23 - wt * 1,
+          handY: -46 + wt * 2,
+          lungeX: -6,
+          swingOverrideAngle: -2.43 - wt * 0.14,
+        };
+      }
+      if (p < 0.58) {
+        const st = (p - 0.44) / 0.14;
+        const slamEase = st * st;
+        return {
+          key: st < 0.48 ? 'divePeck1' : 'heroGroundSlam',
+          targetH: 61,
+          handX: -10 + slamEase * 28,
+          handY: -36 + slamEase * 28,
+          lungeX: -4 + slamEase * 12,
+          swingOverrideAngle: -2.35 + slamEase * 2.86,
+        };
+      }
+      if (p < 0.82) {
+        const ht = (p - 0.58) / 0.24;
+        return {
+          key: 'heroGroundSlam',
+          targetH: 59,
+          handX: 18 - ht * 2,
+          handY: -8,
+          lungeX: 8 * (1 - ht * 0.35),
+          swingOverrideAngle: 0.51 - ht * 0.06,
+        };
+      }
+      const rt = (p - 0.82) / 0.18;
+      return {
+        key: rt < 0.5 ? 'heroRaiseShout' : 'heroPowerStance',
+        targetH: 63,
+        handX: rt < 0.5 ? 10 : -6,
+        handY: rt < 0.5 ? -20 : -16,
+        lungeX: 5 * (1 - rt),
+        swingOverrideAngle: 0.45 - rt * 0.67,
+      };
+    }
+
+    // 3. AXE: slow tight heavy chop directly in front with strong follow-through
+    if (options.weaponType === 'axe') {
+      if (p < 0.22) {
+        const wt = p / 0.22;
+        return {
+          key: 'swingRaise1',
+          targetH: 65,
+          handX: -20 - wt * 2,
+          handY: -40 - wt * 3,
+          lungeX: -4 * wt,
+          swingOverrideAngle: -1.92 - wt * 0.35,
+        };
+      }
+      if (p < 0.32) {
+        const wt = (p - 0.22) / 0.10;
+        return {
+          key: 'swingRaise2',
+          targetH: 65,
+          handX: -22 - wt * 1,
+          handY: -43 + wt * 2,
+          lungeX: -5,
+          swingOverrideAngle: -2.27 - wt * 0.12,
+        };
+      }
+      if (p < 0.54) {
+        const ct = (p - 0.32) / 0.22;
+        return {
+          key: ct < 0.42 ? 'heroLungeThrust' : 'divePeck1',
+          targetH: 62,
+          handX: -8 + ct * 23,
+          handY: -34 + ct * 22,
+          lungeX: 0 + ct * 9,
+          swingOverrideAngle: -2.0 + ct * 2.38,
+        };
+      }
+      if (p < 0.78) {
+        const st = (p - 0.54) / 0.24;
+        return {
+          key: st < 0.45 ? 'divePeck2' : 'heroGroundSlam',
+          targetH: 60,
+          handX: 15 + st * 2,
+          handY: -12,
+          lungeX: 9 * (1 - st * 0.4),
+          swingOverrideAngle: 0.38 + st * 0.12,
+        };
+      }
+      const rt = (p - 0.78) / 0.22;
+      return {
+        key: rt < 0.5 ? 'heroRaiseShout' : 'heroPowerStance',
+        targetH: 62,
+        handX: rt < 0.5 ? 11 : -6,
+        handY: rt < 0.5 ? -19 : -16,
+        lungeX: 4 * (1 - rt),
+        swingOverrideAngle: 0.42 - rt * 0.64,
+      };
+    }
+
+    // 2. GREATSWORD / AXE / HAMMER: hilt clamped to raised near wing (-21,-41 -> -23,-39) -> plunging cleave -> ground slam fist (+19,-10)
     if (options.weaponType === 'greatsword') {
       if (p < 0.18) {
         const wt = p / 0.18;
         return {
           key: 'swingRaise1',
           targetH: 65,
-          handX: -20 - wt * 4,
-          handY: -43 - wt * 4,
+          handX: -20 - wt * 2,
+          handY: -40 - wt * 2,
           lungeX: -4 * wt,
           swingOverrideAngle: -1.95 - wt * 0.32,
         };
@@ -226,8 +347,8 @@ function getPlayerWeaponActionSprite(options: {
         return {
           key: 'swingRaise2',
           targetH: 65,
-          handX: -24 - wt * 1,
-          handY: -45 + wt * 4,
+          handX: -22 - wt * 2,
+          handY: -40 + wt * 2,
           lungeX: -5,
           swingOverrideAngle: -2.27 - wt * 0.15,
         };
@@ -237,10 +358,10 @@ function getPlayerWeaponActionSprite(options: {
         return {
           key: ct < 0.42 ? 'heroLungeThrust' : 'divePeck1',
           targetH: 63,
-          handX: -14 + ct * 30,
-          handY: -36 + ct * 25,
+          handX: 12 + ct * 2,
+          handY: -14 + ct * 2,
           lungeX: 2 + ct * 10,
-          swingOverrideAngle: -2.2 + ct * 2.48,
+          swingOverrideAngle: -2.0 + ct * 2.32,
         };
       }
       if (p < 0.8) {
@@ -248,20 +369,20 @@ function getPlayerWeaponActionSprite(options: {
         return {
           key: st < 0.45 ? 'divePeck2' : 'heroGroundSlam',
           targetH: 60,
-          handX: 14 + st * 14,
-          handY: -12 + st * 1,
+          handX: st < 0.45 ? 12 : 19,
+          handY: st < 0.45 ? -12 : -10,
           lungeX: 12 * (1 - st * 0.35),
-          swingOverrideAngle: 0.28 + st * 0.18,
+          swingOverrideAngle: 0.32 + st * 0.16,
         };
       }
       const rt = (p - 0.8) / 0.2;
       return {
         key: rt < 0.5 ? 'heroRaiseShout' : 'heroPowerStance',
         targetH: 63,
-        handX: 20 - rt * 3,
-        handY: -16 - rt * 2,
+        handX: rt < 0.5 ? 12 : -5,
+        handY: rt < 0.5 ? -20 : -17,
         lungeX: 4 * (1 - rt),
-        swingOverrideAngle: 0.42 - rt * 1.15,
+        swingOverrideAngle: 0.42 - rt * 1.0,
       };
     }
 
@@ -377,78 +498,58 @@ function getPlayerWeaponActionSprite(options: {
     };
   }
 
-  // Moving with weapon gripped tightly at the actual fist of each pose
+  // Moving with weapon tucked behind the real animated near arm & fist of each walk pose
   if (options.isMoving) {
-    const bob = Math.sin(options.walkPhase) * 1.4;
-    if (options.weaponType === 'spear' || options.weaponType === 'greatsword') {
-      const heavySteps: NpcSpriteKey[] = ['heroChargeGrip', 'walk2', 'walk4'];
-      const idx = Math.floor(options.walkPhase * 1.15) % heavySteps.length;
-      const key = heavySteps[idx];
-      const hx = key === 'heroChargeGrip' ? 21 : 17;
-      const hy = key === 'heroChargeGrip' ? -20 : -18;
-      return {
-        key,
-        targetH: 62,
-        handX: hx,
-        handY: hy + bob,
-        lungeX: 0,
-        behindBody: true,
-        swingOverrideAngle:
-          options.weaponType === 'spear'
-            ? -0.05 + Math.sin(options.walkPhase) * 0.04
-            : -0.68 + Math.sin(options.walkPhase) * 0.08,
-      };
-    }
-    const moveFrames: NpcSpriteKey[] = ['heroChargeGrip', 'walk2', 'walk4', 'heroPowerStance'];
-    const idx = Math.floor(options.walkPhase * 1.15) % moveFrames.length;
-    const key = moveFrames[idx];
-    const hx = key === 'heroChargeGrip' ? 21 : key === 'heroPowerStance' ? 19 : 17;
-    const hy = key === 'heroChargeGrip' ? -20 : key === 'heroPowerStance' ? -17 : -18;
+    const walkCycle: { key: NpcSpriteKey; hx: number; hy: number }[] = [
+      { key: 'walk1', hx: -8, hy: -16 },
+      { key: 'walk2', hx: -4, hy: -16 },
+      { key: 'walk3', hx: 3, hy: -16 },
+      { key: 'walk4', hx: 1, hy: -16 },
+      { key: 'walk5', hx: -5, hy: -16 },
+    ];
+    const idx = Math.floor(options.walkPhase * 1.15) % walkCycle.length;
+    const frame = walkCycle[idx];
     return {
-      key,
+      key: frame.key,
       targetH: 62,
-      handX: hx,
-      handY: hy + bob,
+      handX: frame.hx,
+      handY: frame.hy,
       lungeX: 0,
-      behindBody: true,
+      behindBody: false,
       swingOverrideAngle:
-        options.weaponType === 'twinblade'
-          ? -0.32 + Math.sin(options.walkPhase * 1.5) * 0.1
-          : -0.22 + Math.sin(options.walkPhase) * 0.06,
+        options.weaponType === 'spear'
+          ? 0.32 + Math.sin(options.walkPhase) * 0.04
+          : options.weaponType === 'greatsword' ||
+            options.weaponType === 'axe' ||
+            options.weaponType === 'hammer'
+          ? -0.2 + Math.sin(options.walkPhase) * 0.05
+          : options.weaponType === 'twinblade'
+          ? -0.14 + Math.sin(options.walkPhase * 1.5) * 0.05
+          : -0.14 + Math.sin(options.walkPhase) * 0.04,
     };
   }
 
-  // Hero Idle Stances (hilt tucked inside the real drawn fist of each pose)
-  const blinkWindow = (options.time + 0.37) % 3.1;
-  if (blinkWindow < 0.14) {
-    return {
-      key: 'hurtStomach',
-      targetH: 62,
-      handX: 17,
-      handY: -18,
-      lungeX: 0,
-      behindBody: true,
-      swingOverrideAngle: -0.22,
-    };
-  }
+  // Hero Idle Stances (weapon shaft passes cleanly behind the rooster's real white arm & fist)
   const stanceSlot = Math.floor(options.time * 1.4) % 2;
   const idleKey: NpcSpriteKey = stanceSlot === 0 ? 'heroPowerStance' : 'idle';
-  const breathe = Math.sin(options.time * 3.8) * 1.0;
+  const breathe = Math.sin(options.time * 3.8) * 0.5;
   return {
     key: idleKey,
     targetH: 62,
-    handX: 19,
-    handY: -16.5 + breathe,
+    handX: -7,
+    handY: -15.5 + breathe,
     lungeX: 0,
-    behindBody: true,
+    behindBody: false,
     swingOverrideAngle:
       options.weaponType === 'spear'
-        ? -0.08
-        : options.weaponType === 'greatsword'
-        ? -0.68
+        ? 0.34
+        : options.weaponType === 'greatsword' ||
+          options.weaponType === 'axe' ||
+          options.weaponType === 'hammer'
+        ? -0.22
         : options.weaponType === 'twinblade'
-        ? -0.28
-        : -0.2,
+        ? -0.14
+        : -0.14,
   };
 }
 
@@ -478,14 +579,10 @@ function getRoosterActionSprite(options: {
     if (p < 0.78) return { key: 'divePeck3', targetH: 64 };
     return { key: options.isEnraged || options.isHeavyAttack ? 'fierceShout' : 'stepShout', targetH: 64 };
   }
-  if ((options.hpRatio ?? 1) < 0.34 && options.isMoving) {
-    const hIdx = Math.floor(options.walkPhase * 1.4) % 3;
-    const hunchKey: NpcSpriteKey = hIdx === 0 ? 'hunch1' : hIdx === 1 ? 'hunch2' : 'hunch3';
-    return { key: hunchKey, targetH: 56 };
-  }
   if (options.isMoving) {
-    const walkFrames: NpcSpriteKey[] = ['walk1', 'walk2', 'walk3', 'hurtStomach', 'walk4', 'walk5'];
-    const idx = Math.floor(options.walkPhase * 1.15) % walkFrames.length;
+    const walkFrames: NpcSpriteKey[] = ['walk1', 'walk2', 'walk3', 'walk4', 'walk5'];
+    const speedMult = (options.hpRatio ?? 1) < 0.34 ? 1.35 : 1.15;
+    const idx = Math.floor(options.walkPhase * speedMult) % walkFrames.length;
     return { key: walkFrames[idx], targetH: 62 };
   }
   // Idle with subtle periodic blink & ready/grit stances
@@ -494,7 +591,7 @@ function getRoosterActionSprite(options: {
   if (options.isEnraged && blinkWindow > 2.35) return { key: 'enragedRoar', targetH: 64 };
   const idleSlot = Math.floor((options.time + (options.seed ?? 0)) * 2.2) % 4;
   const idleKey: NpcSpriteKey =
-    idleSlot === 0 ? 'idle' : idleSlot === 1 ? 'readyBrace' : idleSlot === 2 ? 'gritStance' : 'wingReach';
+    idleSlot === 0 ? 'idle' : idleSlot === 1 ? 'readyBrace' : idleSlot === 2 ? 'gritStance' : 'heroPowerStance';
   return { key: idleKey, targetH: 62 };
 }
 
@@ -610,6 +707,8 @@ interface RoosterPoseAnchors {
   torsoRot: number;
   wingX: number;
   wingY: number;
+  /** Optional near-arm/fist clip rect [x0, y0, x1, y1] in left-facing targetH=62 coords. */
+  armClip?: [number, number, number, number];
   hideHelmet?: boolean;
 }
 
@@ -618,49 +717,49 @@ interface RoosterPoseAnchors {
 // Helmet is bottom-aligned at (headX, headY) and rotated by headRot.
 function getRoosterPoseAnchors(poseKey: NpcSpriteKey): RoosterPoseAnchors {
   switch (poseKey) {
-    // --- Idle & combat-ready stances (left-facing: -X = forward) ---
+    // --- Idle & combat-ready stances (left-facing: -X = forward, pixel-measured near-arm center + clip) ---
     case 'idle':
-      return { headX: -4.2, headY: -40.0, headRot: 0.0, torsoX: 1, torsoY: -12, torsoRot: 0, wingX: -19, wingY: -16.5 };
+      return { headX: -4.2, headY: -40.0, headRot: 0.0, torsoX: 1, torsoY: -12, torsoRot: 0, wingX: 7, wingY: -15.5, armClip: [2.2, -22.5, 17, -10.5] };
     case 'readyBrace':
-      return { headX: -3.6, headY: -40.3, headRot: 0.0, torsoX: 1, torsoY: -12, torsoRot: 0, wingX: -19, wingY: -16.5 };
+      return { headX: -3.6, headY: -40.3, headRot: 0.0, torsoX: 1, torsoY: -12, torsoRot: 0, wingX: 7, wingY: -15.5, armClip: [2.2, -22.5, 17, -10.5] };
     case 'gritStance':
-      return { headX: -5.3, headY: -39.6, headRot: -0.07, torsoX: 1, torsoY: -12, torsoRot: -0.03, wingX: -19, wingY: -16.5 };
+      return { headX: -5.3, headY: -39.6, headRot: -0.07, torsoX: 1, torsoY: -12, torsoRot: -0.03, wingX: 7.5, wingY: -15.5, armClip: [3.0, -22.5, 18, -10.5] };
     case 'hurtStomach':
-      return { headX: -4.9, headY: -38.9, headRot: -0.04, torsoX: 1, torsoY: -12, torsoRot: -0.02, wingX: -17, wingY: -18 };
+      return { headX: -4.9, headY: -38.9, headRot: -0.04, torsoX: 1, torsoY: -12, torsoRot: -0.02, wingX: -7, wingY: -20 };
     case 'heroBeltStance':
-      return { headX: -4.2, headY: -37.9, headRot: 0.08, torsoX: 1, torsoY: -12, torsoRot: 0.03, wingX: -18, wingY: -17 };
+      return { headX: -4.2, headY: -37.9, headRot: 0.08, torsoX: 1, torsoY: -12, torsoRot: 0.03, wingX: 7, wingY: -15.5, armClip: [2.2, -22.5, 17, -10.5] };
     case 'heroPowerStance':
-      return { headX: -4.3, headY: -40.0, headRot: 0.01, torsoX: 1, torsoY: -12, torsoRot: 0, wingX: -19, wingY: -16.5 };
+      return { headX: -4.3, headY: -40.0, headRot: 0.01, torsoX: 1, torsoY: -12, torsoRot: 0, wingX: 7, wingY: -15.5, armClip: [1.5, -22.5, 17, -10.5] };
     case 'heroFierceReady':
-      return { headX: -4.8, headY: -39.5, headRot: -0.09, torsoX: 1, torsoY: -12, torsoRot: -0.03, wingX: -17, wingY: -18 };
+      return { headX: -4.8, headY: -39.5, headRot: -0.09, torsoX: 1, torsoY: -12, torsoRot: -0.03, wingX: 7.5, wingY: -15.5, armClip: [3.0, -22.5, 18, -10.5] };
 
-    // --- Walk & charge steps (each frame leans differently!) ---
+    // --- Walk & charge steps (pixel-measured near-arm center & clip) ---
     case 'walk1':
-      return { headX: -4.9, headY: -39.6, headRot: -0.08, torsoX: 1, torsoY: -12, torsoRot: -0.03, wingX: -17, wingY: -18 };
+      return { headX: -4.9, headY: -39.6, headRot: -0.08, torsoX: 1, torsoY: -12, torsoRot: -0.03, wingX: 8, wingY: -16, armClip: [4.0, -22.5, 17, -10.5] };
     case 'walk2':
-      return { headX: -4.7, headY: -40.5, headRot: -0.05, torsoX: 1, torsoY: -12, torsoRot: -0.02, wingX: -17, wingY: -18 };
+      return { headX: -4.7, headY: -40.5, headRot: -0.05, torsoX: 1, torsoY: -12, torsoRot: -0.02, wingX: 4, wingY: -16, armClip: [-1.5, -22.5, 16, -10.5] };
     case 'walk3':
-      return { headX: -4.8, headY: -39.6, headRot: -0.03, torsoX: 1, torsoY: -12, torsoRot: -0.01, wingX: -17, wingY: -18 };
+      return { headX: -4.8, headY: -39.6, headRot: -0.03, torsoX: 1, torsoY: -12, torsoRot: -0.01, wingX: -3, wingY: -16, armClip: [-12, -22.5, 6, -10.5] };
     case 'walk4':
-      return { headX: -3.3, headY: -40.3, headRot: -0.05, torsoX: 1, torsoY: -12, torsoRot: -0.02, wingX: -17, wingY: -18 };
+      return { headX: -3.3, headY: -40.3, headRot: -0.05, torsoX: 1, torsoY: -12, torsoRot: -0.02, wingX: -1, wingY: -16, armClip: [-8.5, -22.5, 11, -10.5] };
     case 'walk5':
-      return { headX: -3.5, headY: -39.4, headRot: -0.03, torsoX: 1, torsoY: -12, torsoRot: -0.01, wingX: -17, wingY: -18 };
+      return { headX: -3.5, headY: -39.4, headRot: -0.03, torsoX: 1, torsoY: -12, torsoRot: -0.01, wingX: 5, wingY: -16, armClip: [-1.5, -22.5, 17, -10.5] };
     case 'heroChargeGrip':
-      return { headX: -5.9, headY: -40.0, headRot: -0.08, torsoX: 1, torsoY: -12, torsoRot: -0.04, wingX: -21, wingY: -20 };
+      return { headX: -5.9, headY: -40.0, headRot: -0.08, torsoX: 1, torsoY: -12, torsoRot: -0.04, wingX: -21, wingY: -18 };
     case 'heroStep1':
-      return { headX: 1.5, headY: -39.2, headRot: 0.22, torsoX: 1, torsoY: -12, torsoRot: 0.06, wingX: -15, wingY: -22 };
+      return { headX: 1.5, headY: -39.2, headRot: 0.22, torsoX: 1, torsoY: -12, torsoRot: 0.06, wingX: 2, wingY: -20 };
     case 'heroStep2':
-      return { headX: 7.4, headY: -38.0, headRot: 0.34, torsoX: 2, torsoY: -12, torsoRot: 0.1, wingX: -16, wingY: -24 };
+      return { headX: 7.4, headY: -38.0, headRot: 0.34, torsoX: 2, torsoY: -12, torsoRot: 0.1, wingX: 4, wingY: -21 };
     case 'heroStep3':
-      return { headX: 8.6, headY: -38.4, headRot: 0.52, torsoX: 2, torsoY: -12, torsoRot: 0.14, wingX: -16, wingY: -24 };
+      return { headX: 8.6, headY: -38.4, headRot: 0.52, torsoX: 2, torsoY: -12, torsoRot: 0.14, wingX: 4, wingY: -21 };
     case 'heroMarchPunch':
-      return { headX: 4.0, headY: -38.7, headRot: 0.36, torsoX: 2, torsoY: -12, torsoRot: 0.1, wingX: -15, wingY: -22 };
+      return { headX: 4.0, headY: -38.7, headRot: 0.36, torsoX: 2, torsoY: -12, torsoRot: 0.1, wingX: 2, wingY: -20 };
 
     // --- Overhead windups & swings ---
     case 'swingRaise1':
-      return { headX: -0.9, headY: -39.3, headRot: 0.19, torsoX: 2, torsoY: -13, torsoRot: 0.08, wingX: 21, wingY: -43 };
+      return { headX: -0.9, headY: -39.3, headRot: 0.19, torsoX: 2, torsoY: -13, torsoRot: 0.08, wingX: 21, wingY: -41 };
     case 'swingRaise2':
-      return { headX: -0.2, headY: -38.7, headRot: 0.34, torsoX: 2, torsoY: -13, torsoRot: 0.12, wingX: 23, wingY: -43 };
+      return { headX: -0.2, headY: -38.7, headRot: 0.34, torsoX: 2, torsoY: -13, torsoRot: 0.12, wingX: 23, wingY: -39 };
     case 'heroWindup1':
       return { headX: 8.2, headY: -39.6, headRot: 1.05, torsoX: 3, torsoY: -13, torsoRot: 0.24, wingX: 4, wingY: -26 };
     case 'heroWindup2':
@@ -668,39 +767,39 @@ function getRoosterPoseAnchors(poseKey: NpcSpriteKey): RoosterPoseAnchors {
 
     // --- Forward lunges, dives & ground slam ---
     case 'heroLungeThrust':
-      return { headX: -17.0, headY: -26.9, headRot: -0.82, torsoX: -4, torsoY: -11, torsoRot: -0.28, wingX: -15, wingY: -12 };
+      return { headX: -17.0, headY: -26.9, headRot: -0.82, torsoX: -4, torsoY: -11, torsoRot: -0.28, wingX: -12, wingY: -13 };
     case 'heroLungeThrustAlt':
-      return { headX: -24.4, headY: -39.6, headRot: -0.76, torsoX: -4, torsoY: -11, torsoRot: -0.26, wingX: -15, wingY: -12 };
+      return { headX: -24.4, headY: -39.6, headRot: -0.76, torsoX: -4, torsoY: -11, torsoRot: -0.26, wingX: -12, wingY: -13 };
     case 'divePeck1':
-      return { headX: -15.5, headY: -35.8, headRot: -0.96, torsoX: -4, torsoY: -11, torsoRot: -0.3, wingX: -15, wingY: -12 };
+      return { headX: -15.5, headY: -35.8, headRot: -0.96, torsoX: -4, torsoY: -11, torsoRot: -0.3, wingX: -12, wingY: -12 };
     case 'divePeck2':
-      return { headX: -19.6, headY: -44.0, headRot: -0.94, torsoX: -4, torsoY: -11, torsoRot: -0.3, wingX: -16, wingY: -12 };
+      return { headX: -19.6, headY: -44.0, headRot: -0.94, torsoX: -4, torsoY: -11, torsoRot: -0.3, wingX: -12, wingY: -12 };
     case 'divePeck3':
-      return { headX: -21.5, headY: -43.5, headRot: -0.98, torsoX: -4, torsoY: -11, torsoRot: -0.32, wingX: -16, wingY: -12 };
+      return { headX: -21.5, headY: -43.5, headRot: -0.98, torsoX: -4, torsoY: -11, torsoRot: -0.32, wingX: -12, wingY: -12 };
     case 'heroGroundSlam':
-      return { headX: -22.1, headY: -37.0, headRot: -0.63, torsoX: -4, torsoY: -10, torsoRot: -0.24, wingX: -24, wingY: -11 };
+      return { headX: -22.1, headY: -37.0, headRot: -0.63, torsoX: -4, torsoY: -10, torsoRot: -0.24, wingX: -19, wingY: -10 };
 
     // --- Low-HP hunched walk ---
     case 'hunch1':
-      return { headX: -20.6, headY: -42.9, headRot: -0.88, torsoX: -2, torsoY: -10, torsoRot: -0.24, wingX: -17, wingY: -16 };
+      return { headX: -20.6, headY: -38.0, headRot: -0.78, torsoX: -6, torsoY: -13, torsoRot: -0.24, wingX: -12, wingY: -12 };
     case 'hunch2':
-      return { headX: -17.8, headY: -43.4, headRot: -0.86, torsoX: -2, torsoY: -10, torsoRot: -0.24, wingX: -17, wingY: -16 };
+      return { headX: -17.8, headY: -38.5, headRot: -0.76, torsoX: -6, torsoY: -13, torsoRot: -0.24, wingX: -12, wingY: -12 };
     case 'hunch3':
-      return { headX: -19.2, headY: -43.4, headRot: -0.85, torsoX: -2, torsoY: -10, torsoRot: -0.24, wingX: -17, wingY: -16 };
+      return { headX: -19.2, headY: -38.5, headRot: -0.75, torsoX: -6, torsoY: -13, torsoRot: -0.24, wingX: -12, wingY: -12 };
 
     // --- Shouts, taunts, flex & hurt ---
     case 'flexBite':
-      return { headX: -5.6, headY: -39.8, headRot: -0.08, torsoX: 1, torsoY: -12, torsoRot: -0.02, wingX: -17, wingY: -20 };
+      return { headX: -5.6, headY: -39.8, headRot: -0.08, torsoX: 1, torsoY: -12, torsoRot: -0.02, wingX: 7.5, wingY: -15.5, armClip: [3.0, -22.5, 18, -10.5] };
     case 'enragedRoar':
-      return { headX: -2.0, headY: -39.6, headRot: 0.08, torsoX: 2, torsoY: -13, torsoRot: 0.06, wingX: -17, wingY: -20 };
+      return { headX: -2.0, headY: -39.6, headRot: 0.08, torsoX: 2, torsoY: -13, torsoRot: 0.06, wingX: 10, wingY: -18, armClip: [6.0, -22.5, 18, -10.5] };
     case 'fierceShout':
-      return { headX: -3.2, headY: -39.6, headRot: 0.16, torsoX: 1, torsoY: -12, torsoRot: 0.05, wingX: -17, wingY: -20 };
+      return { headX: -3.2, headY: -39.6, headRot: 0.16, torsoX: 1, torsoY: -12, torsoRot: 0.05, wingX: 4, wingY: -18 };
     case 'stepShout':
-      return { headX: -3.3, headY: -39.4, headRot: -0.02, torsoX: 0, torsoY: -12, torsoRot: 0.02, wingX: -17, wingY: -20 };
+      return { headX: -3.3, headY: -39.4, headRot: -0.02, torsoX: 0, torsoY: -12, torsoRot: 0.02, wingX: 4, wingY: -18 };
     case 'battleCry':
-      return { headX: 1.8, headY: -39.8, headRot: 0.05, torsoX: 1, torsoY: -12, torsoRot: 0.03, wingX: -17, wingY: -20 };
+      return { headX: 1.8, headY: -39.8, headRot: 0.05, torsoX: 1, torsoY: -12, torsoRot: 0.03, wingX: 3, wingY: -18 };
     case 'heroRaiseShout':
-      return { headX: 2.5, headY: -38.6, headRot: 0.34, torsoX: 2, torsoY: -12, torsoRot: 0.1, wingX: -15, wingY: -22 };
+      return { headX: 2.5, headY: -38.6, headRot: 0.34, torsoX: 2, torsoY: -12, torsoRot: 0.1, wingX: 4, wingY: -20 };
     case 'wingReach':
       return { headX: -0.2, headY: -40.2, headRot: 0.02, torsoX: 1, torsoY: -12, torsoRot: 0.02, wingX: -16, wingY: -20 };
     case 'reelBack':
@@ -818,6 +917,9 @@ function drawArsenalShapeAtOrigin(
   options: {
     targetH: number;
     isHeadOnly?: boolean;
+    shaftSpec?: WeaponShaftSpec;
+    shaftMidImg?: HTMLImageElement;
+    shaftEndImg?: HTMLImageElement;
     shaftColor?: string;
     shaftTrimColor?: string;
     shaftLength?: number;
@@ -830,35 +932,93 @@ function drawArsenalShapeAtOrigin(
   const h = img.naturalHeight * s;
 
   if (options.isHeadOnly) {
-    const shaftLen = options.shaftLength ?? 28;
-    const rearExt = 10;
-    const shaftH = 4.2;
-    const headYRatio = options.headOffsetYRatio ?? 0.5;
+    const spec = options.shaftSpec;
+    const midImg = options.shaftMidImg;
+    const endImg = options.shaftEndImg;
+    const hasRealShaft =
+      spec &&
+      midImg &&
+      midImg.complete &&
+      midImg.naturalWidth > 0 &&
+      endImg &&
+      endImg.complete &&
+      endImg.naturalWidth > 0;
 
-    // Outlined painted shaft connecting grip (0,0) to head socket (-shaftLen, 0)
-    // Remember: in this coordinate space, -X is FORWARD (tip), +X is REAR (pommel)!
-    ctx.fillStyle = options.shaftColor ?? '#78350F';
-    ctx.strokeStyle = '#18181B';
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.roundRect(-shaftLen + 3, -shaftH / 2, shaftLen + rearExt - 3, shaftH, 2);
-    ctx.fill();
-    ctx.stroke();
+    if (hasRealShaft) {
+      // Composite the real uploaded 3-part weapon (end + mid + head).
+      // Coordinate space: -X is FORWARD (tip), +X is REAR (pommel), (0, 0) is the hand grip center.
+      const baseScale = (spec.normalizedTargetH ?? options.targetH) / img.naturalHeight;
+      const sx = baseScale * (spec.shaftLenScale ?? 1);
+      const headW = img.naturalWidth * baseScale;
+      const headH = img.naturalHeight * baseScale;
+      const midW = midImg.naturalWidth * sx;
+      const midH = midImg.naturalHeight * baseScale;
+      const endW = endImg.naturalWidth * sx;
+      const endH = endImg.naturalHeight * baseScale;
 
-    // Accent collar wrap near head & grip
-    ctx.fillStyle = options.shaftTrimColor ?? '#F59E0B';
-    ctx.fillRect(-shaftLen + 6, -shaftH / 2 - 0.6, 5, shaftH + 1.2);
-    ctx.strokeRect(-shaftLen + 6, -shaftH / 2 - 0.6, 5, shaftH + 1.2);
+      // Relative to head socket (0, 0): fixed base-unit overlap avoids hairline seams under rotation/elongation
+      const midXRel = -spec.midMinX * sx - 1.5 * baseScale;
+      const midY = -spec.midMidY * baseScale;
+      const endXRel = midXRel + (spec.midSeamR - spec.endSeamL) * sx - 1.0 * baseScale;
+      const endY = -spec.endMidY * baseScale;
+      const shaftSpan = endXRel + spec.endMaxX * sx;
 
-    ctx.fillRect(rearExt - 5, -shaftH / 2 - 0.5, 4, shaftH + 1);
+      const socketX = -shaftSpan * spec.grip;
+      const headX = socketX - spec.sockX * headW;
+      const headY = -spec.sockY * headH;
 
-    // Head sprite mounted cleanly at the tip socket of the shaft (pointing -X)
-    ctx.drawImage(img, -shaftLen - w * 0.68, -h * headYRatio, w, h);
+      ctx.drawImage(endImg, socketX + endXRel, endY, endW, endH);
+      ctx.drawImage(midImg, socketX + midXRel, midY, midW, midH);
+      ctx.drawImage(img, headX, headY, headW, headH);
+    } else {
+      // While companion shaft PNGs are still loading, show head cleanly with no fake stick
+      const headYRatio = spec?.sockY ?? options.headOffsetYRatio ?? 0.5;
+      const headXRatio = spec?.sockX ?? 0.95;
+      ctx.drawImage(img, -w * headXRatio, -h * headYRatio, w, h);
+    }
   } else {
     const ratio = options.gripOffsetRatio ?? 0.79;
     // Tip is at left edge of sprite (-X), pommel/grip at right edge (+X)
     ctx.drawImage(img, -w * ratio, -h / 2, w, h);
   }
+}
+
+// Stamps the rooster's own real white near-arm & fist pixels from the same sprite PNG
+// on top of the weapon shaft so the handle passes naturally behind the rooster's arm/fist
+// with zero synthetic overlay shapes (matching the original game's layered weapon art).
+function drawRealRoosterArmOverlay(
+  ctx: CanvasRenderingContext2D,
+  npcSprites: Partial<Record<NpcSpriteKey, HTMLImageElement>> | undefined,
+  key: NpcSpriteKey,
+  x: number,
+  y: number,
+  facing: 1 | -1,
+  scale: number,
+  targetHeight: number,
+  hitFlash = false
+) {
+  const armClip = getRoosterPoseAnchors(key).armClip;
+  if (!armClip) return;
+  const img = npcSprites?.[key];
+  if (!img || !img.complete || img.naturalWidth === 0 || img.naturalHeight === 0) return;
+
+  const [x0, y0, x1, y1] = armClip;
+  const s = targetHeight / 62;
+  ctx.save();
+  ctx.translate(x, y);
+  // Match drawNpcSprite coordinate space (original PNG faces LEFT; flip when facing === 1)
+  ctx.scale(-facing, 1);
+  ctx.beginPath();
+  ctx.rect(x0 * scale * s, y0 * scale * s, (x1 - x0) * scale * s, (y1 - y0) * scale * s);
+  ctx.clip();
+  if (hitFlash) {
+    ctx.filter = 'brightness(2.2) contrast(1.15)';
+  }
+  const drawScale = (targetHeight / img.naturalHeight) * scale;
+  const w = img.naturalWidth * drawScale;
+  const h = img.naturalHeight * drawScale;
+  ctx.drawImage(img, -w / 2, -h, w, h);
+  ctx.restore();
 }
 
 function drawPlayerArsenalWeaponOverlay(
@@ -912,10 +1072,18 @@ function drawPlayerArsenalWeaponOverlay(
     (attackProgress > 0.26 && attackProgress < 0.85) || Boolean(poseAnchor?.isSpinning);
   const trailColor = isBlueStrike ? '#38BDF8' : weaponDef.accentColor;
 
+  const shaftSpec =
+    weaponDef.shaftSpec ?? (weaponDef.isHeadOnly ? getShaftSpecForUrl(weaponDef.spriteUrl) : undefined);
+  const shaftMidImg = shaftSpec ? arsenalSprites?.[shaftSpec.midUrl] : undefined;
+  const shaftEndImg = shaftSpec ? arsenalSprites?.[shaftSpec.endUrl] : undefined;
+
   const drawShape = () => {
     drawArsenalShapeAtOrigin(ctx, img, {
       targetH: weaponDef.targetHeight * (weaponDef.isHeadOnly ? 1.05 : 1.12),
       isHeadOnly: weaponDef.isHeadOnly,
+      shaftSpec,
+      shaftMidImg,
+      shaftEndImg,
       shaftColor: weaponDef.shaftColor,
       shaftTrimColor: weaponDef.shaftTrimColor,
       shaftLength: weaponDef.shaftLength,
@@ -1001,7 +1169,7 @@ function drawEnemyEquipmentOverlay(
   time: number,
   hitFlash: boolean,
   targetHeight = 62,
-  layer: 'all' | 'weapon_behind' | 'front' = 'all'
+  layer: 'all' | 'weapon_behind' | 'weapon_front' | 'gear_front' | 'front' = 'all'
 ): { drewWeapon: boolean; fallbackPickaxe: boolean } {
   const gear = resolveEnemyArsenalGear(e.type, e.isElite, e.id, attackProg, {
     healPulseTimer: e.healPulseTimer,
@@ -1010,7 +1178,6 @@ function drawEnemyEquipmentOverlay(
 
   if (
     !gear.legacyHelmet &&
-    !gear.legacyArmor &&
     !gear.legacyWeapon &&
     !gear.arsenalHelmetKey &&
     !gear.arsenalWeaponKey
@@ -1030,32 +1197,9 @@ function drawEnemyEquipmentOverlay(
     ctx.filter = 'brightness(2.0) contrast(1.1)';
   }
 
-  // Armor & Helmet only on 'all' or 'front' layer
-  if (layer !== 'weapon_behind') {
-    // 1. Chest / shoulder armor hugging torso contour
-    if (gear.legacyArmor === 'gearArmorDarth') {
-      drawGearPiece(
-        ctx,
-        npcSprites?.[gear.legacyArmor],
-        anchors.torsoX + 1,
-        anchors.torsoY - bob,
-        19,
-        'bottom',
-        anchors.torsoRot
-      );
-    } else if (gear.legacyArmor === 'gearArmorViking') {
-      drawGearPiece(
-        ctx,
-        npcSprites?.[gear.legacyArmor],
-        anchors.torsoX + 2,
-        anchors.torsoY + 1 - bob,
-        21,
-        'bottom',
-        anchors.torsoRot
-      );
-    }
-
-    // 2. Harmonized Helmet / Hat / Crown (legacy OR new arsenal)
+  // Helmet on 'all', 'front', or 'gear_front' (drawn AFTER the arm overlay so it stays cleanly on top)
+  if (layer === 'all' || layer === 'front' || layer === 'gear_front') {
+    // Harmonized Helmet / Hat / Crown (legacy OR new arsenal)
     if (!anchors.hideHelmet) {
       if (gear.arsenalHelmetKey) {
         const hDef = ENEMY_ARSENAL_HELMETS[gear.arsenalHelmetKey];
@@ -1120,16 +1264,44 @@ function drawEnemyEquipmentOverlay(
   }
 
   // 3. Weapon gripped by feathered wing fist (left-facing space: -X = forward, +X = rear)
+  const isNearFistPose =
+    poseKey === 'walk1' ||
+    poseKey === 'walk2' ||
+    poseKey === 'walk3' ||
+    poseKey === 'walk4' ||
+    poseKey === 'walk5' ||
+    poseKey === 'hurtStomach' ||
+    poseKey === 'idle' ||
+    poseKey === 'readyBrace' ||
+    poseKey === 'gritStance' ||
+    poseKey === 'flexBite' ||
+    poseKey === 'enragedRoar' ||
+    poseKey === 'heroPowerStance' ||
+    poseKey === 'heroChargeGrip';
+  const drawWeaponInFront = isOverheadRaised || isNearFistPose;
   const shouldDrawWeapon =
     layer === 'all' ||
-    (layer === 'weapon_behind' && !isOverheadRaised) ||
-    (layer === 'front' && isOverheadRaised);
+    (layer === 'weapon_behind' && !drawWeaponInFront) ||
+    ((layer === 'front' || layer === 'weapon_front') && drawWeaponInFront);
 
   let drewWeapon = false;
   if (shouldDrawWeapon) {
-    // Natural forward-up resting angle (+0.2 rad in left-facing space mirrors hero's -0.2 rad)
-    let swingAngle = 0.2 + Math.sin(time * 4.5 + e.id) * 0.04;
-    if (isOverheadRaised) {
+    const isEnemySpear = Boolean(gear.arsenalWeaponKey?.startsWith('wSpear'));
+    // Spears rest angled down-forward (~20° in left-facing space: -0.34 rad) and level to thrust horizontally
+    let swingAngle = isEnemySpear
+      ? -0.34 + Math.sin(time * 4.5 + e.id) * 0.03
+      : 0.04 + Math.sin(time * 4.5 + e.id) * 0.03;
+    if (isEnemySpear) {
+      if (attackProg > 0) {
+        if (attackProg < 0.28) {
+          swingAngle = -0.34 * (1 - attackProg / 0.28);
+        } else if (attackProg < 0.74) {
+          swingAngle = 0.0;
+        } else {
+          swingAngle = -0.34 * ((attackProg - 0.74) / 0.26);
+        }
+      }
+    } else if (isOverheadRaised) {
       swingAngle = poseKey === 'swingRaise2' ? 2.15 : 1.9;
     } else if (poseKey === 'divePeck1' || poseKey === 'divePeck2' || poseKey === 'divePeck3' || poseKey === 'heroGroundSlam') {
       swingAngle = -0.32;
@@ -1146,12 +1318,21 @@ function drawEnemyEquipmentOverlay(
       const wDef = ENEMY_ARSENAL_WEAPONS[gear.arsenalWeaponKey];
       const wImg = arsenalSprites?.[gear.arsenalWeaponKey] ?? arsenalSprites?.[wDef?.url ?? ''];
       if (wDef && wImg && wImg.complete && wImg.naturalWidth > 0 && wImg.naturalHeight > 0) {
+        const shaftSpec =
+          wDef.shaftSpec ?? (wDef.isHeadOnly ? getShaftSpecForUrl(wDef.url) : undefined);
+        const shaftMidImg = shaftSpec ? arsenalSprites?.[shaftSpec.midUrl] : undefined;
+        const shaftEndImg = shaftSpec ? arsenalSprites?.[shaftSpec.endUrl] : undefined;
+        const wx = isEnemySpear && isOverheadRaised ? 4 : anchors.wingX;
+        const wy = isEnemySpear && isOverheadRaised ? -18 : anchors.wingY - bob;
         ctx.save();
-        ctx.translate(anchors.wingX, anchors.wingY - bob);
+        ctx.translate(wx, wy);
         ctx.rotate(swingAngle + (isOverheadRaised ? 0 : anchors.torsoRot * 0.4));
         drawArsenalShapeAtOrigin(ctx, wImg, {
           targetH: wDef.targetHeight,
           isHeadOnly: wDef.isHeadOnly,
+          shaftSpec,
+          shaftMidImg,
+          shaftEndImg,
           shaftColor: wDef.shaftColor,
           shaftTrimColor: wDef.shaftTrimColor,
           shaftLength: wDef.shaftLength,
@@ -1999,7 +2180,22 @@ export function renderArenaFrame(ctx: CanvasRenderingContext2D, state: ArenaRend
         });
         const clampedAttack = Math.max(0, Math.min(1, attackProg));
         const enemyAnchors = getRoosterPoseAnchors(actionPose.key);
-        const enemyBehind = actionPose.key !== 'swingRaise1' && actionPose.key !== 'swingRaise2';
+        const enemyBehind =
+          actionPose.key !== 'swingRaise1' &&
+          actionPose.key !== 'swingRaise2' &&
+          actionPose.key !== 'walk1' &&
+          actionPose.key !== 'walk2' &&
+          actionPose.key !== 'walk3' &&
+          actionPose.key !== 'walk4' &&
+          actionPose.key !== 'walk5' &&
+          actionPose.key !== 'idle' &&
+          actionPose.key !== 'readyBrace' &&
+          actionPose.key !== 'gritStance' &&
+          actionPose.key !== 'flexBite' &&
+          actionPose.key !== 'enragedRoar' &&
+          actionPose.key !== 'heroPowerStance' &&
+          actionPose.key !== 'heroChargeGrip' &&
+          actionPose.key !== 'hurtStomach';
         const eqBehind = drawEnemyEquipmentOverlay(
           ctx,
           state.npcSprites,
@@ -2034,7 +2230,7 @@ export function renderArenaFrame(ctx: CanvasRenderingContext2D, state: ArenaRend
             state.time,
             flash,
             actionPose.targetH,
-            'front'
+            'weapon_front'
           );
           const drewAnyWeapon = eqBehind.drewWeapon || eqFront.drewWeapon;
           if ((!drewAnyWeapon && e.type !== 'grunt') || eqFront.fallbackPickaxe) {
@@ -2055,6 +2251,31 @@ export function renderArenaFrame(ctx: CanvasRenderingContext2D, state: ArenaRend
               }
             );
           }
+          if (!enemyBehind) {
+            drawRealRoosterArmOverlay(
+              ctx,
+              state.npcSprites,
+              actionPose.key,
+              e.x,
+              e.y,
+              e.facing,
+              e.scale,
+              actionPose.targetH,
+              flash
+            );
+          }
+          drawEnemyEquipmentOverlay(
+            ctx,
+            state.npcSprites,
+            state.arsenalSprites,
+            e,
+            actionPose.key,
+            clampedAttack,
+            state.time,
+            flash,
+            actionPose.targetH,
+            'gear_front'
+          );
         }
       }
 
@@ -2124,18 +2345,7 @@ export function renderArenaFrame(ctx: CanvasRenderingContext2D, state: ArenaRend
         ctx.restore();
       }
 
-      // Blue Charge Aura when ready / high combo
-      if (pl.blueChargeMeter >= 100 || pl.isBlueStrike) {
-        ctx.save();
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.78)';
-        ctx.fillStyle = 'rgba(14, 165, 233, 0.14)';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.ellipse(pl.x, pl.y - 26, 28 + Math.sin(state.time * 12) * 3, 34, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.restore();
-      }
+      // Keep character silhouette clean (no blue torso oval)
 
       const attackProg = pl.attackTimer > 0 ? 1 - pl.attackTimer / pl.attackDuration : 0;
       const equippedArsenalWeapon =
@@ -2149,19 +2359,35 @@ export function renderArenaFrame(ctx: CanvasRenderingContext2D, state: ArenaRend
       const isHeavyEquippedSword =
         equippedArsenalWeapon.category === 'sword' &&
         (equippedArsenalWeapon.targetHeight >= 18 || equippedArsenalWeapon.knockbackMult >= 1.32);
-      const playerWeaponType: 'sword' | 'katana' | 'spear' | 'greatsword' | 'twinblade' =
-        pl.activeWeapon === 'spear' || equippedArsenalWeapon.category === 'spear'
+      const playerWeaponType: 'sword' | 'katana' | 'spear' | 'axe' | 'hammer' | 'greatsword' | 'twinblade' =
+        pl.activeWeapon === 'spear' || (pl.activeWeapon === 'default' && equippedArsenalWeapon.category === 'spear')
           ? 'spear'
-          : pl.activeWeapon === 'greatsword' ||
-            isHeavyEquippedSword ||
-            equippedArsenalWeapon.category === 'axe' ||
-            equippedArsenalWeapon.category === 'hammer'
-          ? 'greatsword'
-          : pl.activeWeapon === 'twinblade' || equippedArsenalWeapon.category === 'dagger'
+          : pl.activeWeapon === 'twinblade' || (pl.activeWeapon === 'default' && equippedArsenalWeapon.category === 'dagger')
           ? 'twinblade'
+          : pl.activeWeapon === 'greatsword'
+          ? 'axe'
+          : equippedArsenalWeapon.category === 'hammer'
+          ? 'hammer'
+          : equippedArsenalWeapon.category === 'axe'
+          ? 'axe'
+          : isHeavyEquippedSword
+          ? 'greatsword'
           : state.costume.id === 'ninja'
           ? 'katana'
           : 'sword';
+
+      // Draw fading dash-slash afterimages behind the player
+      for (const ghost of state.afterimages ?? []) {
+        const gAlpha = Math.max(0, (ghost.life / ghost.maxLife) * 0.48);
+        ctx.save();
+        ctx.globalAlpha = gAlpha;
+        ctx.shadowColor = ghost.color;
+        ctx.shadowBlur = 10;
+        drawNpcSprite(ctx, state.npcSprites, ghost.spriteKey, ghost.x, ghost.y, ghost.facing, 1.08, ghost.targetH, gAlpha);
+        ctx.restore();
+      }
+
+      // Buff/debuff rings removed from player sprite to keep the ground ring clean
 
       let drewPlayerSprite = false;
       if (state.localCoopMeta?.downed) {
@@ -2231,6 +2457,133 @@ export function renderArenaFrame(ctx: CanvasRenderingContext2D, state: ArenaRend
             equippedHelmet
           );
         }
+      } else if ((pl.skillAnimTimer ?? 0) > 0 && pl.skillAnimKind && pl.attackTimer <= 0 && pl.spinTimer <= 0) {
+        const sDur = pl.skillAnimDuration ?? 0.35;
+        const sProg = Math.max(0, Math.min(1, 1 - (pl.skillAnimTimer ?? 0) / sDur));
+        let sKey: NpcSpriteKey = 'heroLungeThrust';
+        let sHandX = 16;
+        let sHandY = -16;
+        let sSwing = playerWeaponType === 'spear' ? 0.0 : -0.35;
+        let sTargetH = 62;
+        let sLungeX = 0;
+
+        switch (pl.skillAnimKind) {
+          case 'dash_thrust':
+            sKey = sProg < 0.72 ? 'heroLungeThrust' : 'heroLungeThrustAlt';
+            sHandX = 18;
+            sHandY = -14;
+            sSwing = 0.0;
+            sLungeX = 12 * Math.sin(sProg * Math.PI);
+            break;
+          case 'dash_slash':
+            sKey = sProg < 0.65 ? 'heroLungeThrust' : 'divePeck1';
+            sHandX = 16;
+            sHandY = -17;
+            sSwing = playerWeaponType === 'spear' ? 0.0 : -0.4 + sProg * 1.4;
+            sLungeX = 10 * Math.sin(sProg * Math.PI);
+            break;
+          case 'slam':
+            if (sProg < 0.32) {
+              sKey = 'swingRaise2';
+              sTargetH = 65;
+              sHandX = -20;
+              sHandY = -39;
+              sSwing = playerWeaponType === 'spear' ? -1.4 : -2.15;
+            } else {
+              sKey = sProg < 0.68 ? 'divePeck2' : 'heroGroundSlam';
+              sTargetH = 62;
+              sHandX = 18;
+              sHandY = -11;
+              sSwing = playerWeaponType === 'spear' ? 0.42 : 0.35;
+              sLungeX = 8;
+            }
+            break;
+          case 'roar':
+            sKey = sProg < 0.45 ? 'enragedRoar' : 'roarSky';
+            sTargetH = 64;
+            sHandX = -9;
+            sHandY = -17;
+            sSwing = playerWeaponType === 'spear' ? 0.34 : -0.3;
+            break;
+          case 'throw':
+            sKey = sProg < 0.48 ? 'heroStep2' : 'wingReach';
+            sHandX = 14;
+            sHandY = -23;
+            sSwing = -0.25 + sProg * 0.65;
+            sLungeX = 6 * Math.sin(sProg * Math.PI);
+            break;
+          case 'wave':
+            sKey = sProg < 0.6 ? 'heroLungeThrustAlt' : 'heroChargeGrip';
+            sHandX = 18;
+            sHandY = -15;
+            sSwing = playerWeaponType === 'spear' ? 0.0 : -0.15;
+            sLungeX = 14 * Math.sin(sProg * Math.PI);
+            break;
+          case 'cast':
+          default:
+            sKey = sProg < 0.5 ? 'swingRaise1' : 'wingReach';
+            sTargetH = 64;
+            sHandX = -15;
+            sHandY = -32;
+            sSwing = -1.25;
+            break;
+        }
+        const sRenderX = pl.x + pl.facing * sLungeX;
+        drewPlayerSprite = drawNpcSpriteWithFlash(
+          ctx,
+          state.npcSprites,
+          sKey,
+          sRenderX,
+          pl.y,
+          pl.facing,
+          1.08,
+          sTargetH,
+          pl.hitFlashTimer > 0
+        );
+        if (drewPlayerSprite) {
+          drawPlayerCostumeHelmet(
+            ctx,
+            state.costume.id,
+            sKey,
+            sRenderX,
+            pl.y,
+            pl.facing,
+            1.08 * (sTargetH / 62),
+            state.arsenalSprites,
+            pl.hitFlashTimer > 0,
+            equippedHelmet
+          );
+          drawPlayerArsenalWeaponOverlay(
+            ctx,
+            state.arsenalSprites,
+            equippedArsenalWeapon,
+            sRenderX,
+            pl.y,
+            pl.facing,
+            1.08 * (sTargetH / 62),
+            sProg,
+            true,
+            false,
+            {
+              handX: sHandX,
+              handY: sHandY,
+              swingOverrideAngle: sSwing,
+              showWingGrip: true,
+              time: state.time,
+            }
+          );
+          drawRealRoosterArmOverlay(
+            ctx,
+            state.npcSprites,
+            sKey,
+            sRenderX,
+            pl.y,
+            pl.facing,
+            1.08,
+            sTargetH,
+            pl.hitFlashTimer > 0
+          );
+        }
       } else if (pl.tauntTimer > 0 && pl.attackTimer <= 0 && pl.spinTimer <= 0) {
         const tKey: NpcSpriteKey =
           pl.tauntTimer > 0.32
@@ -2264,13 +2617,14 @@ export function renderArenaFrame(ctx: CanvasRenderingContext2D, state: ArenaRend
           isSpinning: pl.spinTimer > 0,
           isMoving,
           isBlueStrike: pl.isBlueStrike,
+          swingIndex: pl.attackSwingIndex,
           time: state.time,
         });
         const renderX = pl.x + pl.facing * actionPose.lungeX;
         // Đao is now a single throwing blade (never dual-wield)
         const isTwinDual = false;
         const drawPlayerWeapon = () => {
-          const drewRealWeapon = drawPlayerArsenalWeaponOverlay(
+          drawPlayerArsenalWeaponOverlay(
             ctx,
             state.arsenalSprites,
             equippedArsenalWeapon,
@@ -2287,31 +2641,10 @@ export function renderArenaFrame(ctx: CanvasRenderingContext2D, state: ArenaRend
               swingOverrideAngle: actionPose.swingOverrideAngle,
               isSpinning: pl.spinTimer > 0,
               spinAngle: pl.spinTimer > 0 ? pl.spinTimer * 24 : undefined,
-              showWingGrip: false,
+              showWingGrip: true,
               time: state.time,
             }
           );
-          if (!drewRealWeapon) {
-            drawWeaponPropOverlay(
-              ctx,
-              renderX,
-              pl.y,
-              pl.facing,
-              1.08 * (actionPose.targetH / 62),
-              playerWeaponType,
-              attackProg,
-              pl.isBlueStrike,
-              {
-                handX: actionPose.handX,
-                handY: actionPose.handY,
-                swingOverrideAngle: actionPose.swingOverrideAngle,
-                accentColor: state.costume.accentColor,
-                isSpinning: pl.spinTimer > 0,
-                spinAngle: pl.spinTimer > 0 ? pl.spinTimer * 24 : undefined,
-                showWingGrip: false,
-              }
-            );
-          }
         };
         // Draw far-fist weapon behind the rooster body so the real drawn fist wraps over the handle
         if (actionPose.behindBody && !actionPose.hideWeapon) {
@@ -2343,6 +2676,19 @@ export function renderArenaFrame(ctx: CanvasRenderingContext2D, state: ArenaRend
           );
           if (!actionPose.behindBody && !actionPose.hideWeapon) {
             drawPlayerWeapon();
+            if (pl.spinTimer <= 0) {
+              drawRealRoosterArmOverlay(
+                ctx,
+                state.npcSprites,
+                actionPose.key,
+                renderX,
+                pl.y,
+                pl.facing,
+                1.08,
+                actionPose.targetH,
+                pl.hitFlashTimer > 0
+              );
+            }
           }
         }
       }
@@ -2379,6 +2725,43 @@ export function renderArenaFrame(ctx: CanvasRenderingContext2D, state: ArenaRend
       if (pl.healAuraTimer > 0) {
         const hAlpha = Math.min(1, pl.healAuraTimer * 1.4);
         drawHealingHalo(ctx, state.npcSprites, pl.x, pl.y, 1.12, state.time, hAlpha);
+        const greenKeys: NpcSpriteKey[] = ['auraGreen1', 'auraGreen2', 'auraGreen3'];
+        const gImg = state.npcSprites?.[greenKeys[Math.floor(state.time * 10) % greenKeys.length]];
+        if (gImg && gImg.complete && gImg.naturalWidth > 0) {
+          ctx.save();
+          ctx.globalAlpha = hAlpha * 0.28;
+          const gh = 66;
+          const gw = gImg.naturalWidth * (gh / gImg.naturalHeight);
+          ctx.drawImage(gImg, pl.x - gw / 2, pl.y - gh + 6, gw, gh);
+          ctx.restore();
+        }
+      }
+
+      // Persistent translucent protective shield dome (shield_guard / mystery shield)
+      const shieldBuff = pl.buffs.find((b) => b.type === 'shield');
+      if (shieldBuff && !state.localCoopMeta?.downed) {
+        const blink = shieldBuff.remaining < 0.6 && Math.floor(state.time * 18) % 2 === 0;
+        const sAlpha = blink ? 0.32 : 0.72;
+        ctx.save();
+        ctx.translate(pl.x, pl.y - 29);
+        const grad = ctx.createRadialGradient(-8, -10, 6, 0, 0, 38);
+        grad.addColorStop(0, `rgba(186, 230, 253, ${sAlpha * 0.22})`);
+        grad.addColorStop(0.7, `rgba(96, 165, 250, ${sAlpha * 0.16})`);
+        grad.addColorStop(1, `rgba(56, 189, 248, ${sAlpha * 0.55})`);
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(0, 0, 36 + Math.sin(state.time * 6) * 1.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = `rgba(147, 197, 253, ${sAlpha})`;
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+        // Crisp rotating shimmer arc
+        ctx.strokeStyle = `rgba(224, 242, 254, ${sAlpha * 0.9})`;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 34, state.time * 2.4, state.time * 2.4 + 0.95);
+        ctx.stroke();
+        ctx.restore();
       }
 
       // Attack lock indicator subtly under feet
@@ -2453,13 +2836,19 @@ export function renderArenaFrame(ctx: CanvasRenderingContext2D, state: ArenaRend
       const rmHeavy =
         rmWeapon.category === 'sword' &&
         (rmWeapon.targetHeight >= 18 || rmWeapon.knockbackMult >= 1.32);
-      const rmWType: 'sword' | 'katana' | 'spear' | 'greatsword' | 'twinblade' =
-        rm.activeWeapon === 'spear' || rmWeapon.category === 'spear'
+      const rmWType: 'sword' | 'katana' | 'spear' | 'axe' | 'hammer' | 'greatsword' | 'twinblade' =
+        rm.activeWeapon === 'spear' || (rm.activeWeapon === 'default' && rmWeapon.category === 'spear')
           ? 'spear'
-          : rm.activeWeapon === 'greatsword' || rmHeavy || rmWeapon.category === 'axe' || rmWeapon.category === 'hammer'
-          ? 'greatsword'
-          : rm.activeWeapon === 'twinblade' || rmWeapon.category === 'dagger'
+          : rm.activeWeapon === 'twinblade' || (rm.activeWeapon === 'default' && rmWeapon.category === 'dagger')
           ? 'twinblade'
+          : rm.activeWeapon === 'greatsword'
+          ? 'axe'
+          : rmWeapon.category === 'hammer'
+          ? 'hammer'
+          : rmWeapon.category === 'axe'
+          ? 'axe'
+          : rmHeavy
+          ? 'greatsword'
           : rm.costumeId === 'ninja'
           ? 'katana'
           : 'sword';
@@ -2522,7 +2911,7 @@ export function renderArenaFrame(ctx: CanvasRenderingContext2D, state: ArenaRend
             swingOverrideAngle: rmSwingAngle,
             isSpinning: rm.spinTimer > 0,
             spinAngle: rm.spinTimer > 0 ? rm.spinTimer * 24 : undefined,
-            showWingGrip: false,
+            showWingGrip: true,
             time: state.time,
           }
         );
@@ -2554,17 +2943,39 @@ export function renderArenaFrame(ctx: CanvasRenderingContext2D, state: ArenaRend
           rmHelmet
         );
       }
-      if (!rmBehind) drawRmWeapon();
+      if (!rmBehind) {
+        drawRmWeapon();
+        if (drewRm && !rm.downed && rm.dodgeTimer <= 0 && rm.shockTimer <= 0 && rm.spinTimer <= 0) {
+          drawRealRoosterArmOverlay(
+            ctx,
+            state.npcSprites,
+            rmSpriteKey,
+            rmRenderX,
+            rm.y,
+            rm.facing,
+            1.05,
+            rmTargetH,
+            rm.hitFlashTimer > 0
+          );
+        }
+      }
 
       if (rm.healAuraTimer > 0) {
         drawHealingHalo(ctx, state.npcSprites, rm.x, rm.y, 1.06, state.time, Math.min(1, rm.healAuraTimer * 1.4));
       }
       if (rm.shieldActive) {
         ctx.save();
-        ctx.strokeStyle = 'rgba(250, 204, 21, 0.85)';
-        ctx.lineWidth = 2.5;
+        ctx.translate(rm.x, rm.y - 29);
+        const grad = ctx.createRadialGradient(-8, -10, 6, 0, 0, 34);
+        grad.addColorStop(0, 'rgba(186, 230, 253, 0.14)');
+        grad.addColorStop(0.75, 'rgba(96, 165, 250, 0.12)');
+        grad.addColorStop(1, 'rgba(56, 189, 248, 0.42)');
+        ctx.fillStyle = grad;
         ctx.beginPath();
-        ctx.arc(rm.x, rm.y - 28, 30, 0, Math.PI * 2);
+        ctx.arc(0, 0, 33, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(147, 197, 253, 0.78)';
+        ctx.lineWidth = 2.2;
         ctx.stroke();
         ctx.restore();
       }
@@ -2607,6 +3018,8 @@ export function renderArenaFrame(ctx: CanvasRenderingContext2D, state: ArenaRend
       alignLeading?: boolean;
       leadDist?: number;
       bottomAlign?: boolean;
+      isThrust?: boolean;
+      isCompactChop?: boolean;
     }
   > = {
     blue_slash: {
@@ -2630,25 +3043,28 @@ export function renderArenaFrame(ctx: CanvasRenderingContext2D, state: ArenaRend
       bottomAlign: true,
     },
     blue_thrust: {
-      frames: ['fxBlueThrust1', 'fxBlueThrust2', 'fxBlueThrust3', 'fxBlueThrust4', 'fxBlueThrust5', 'fxBlueThrust6', 'fxBlueThrust7'],
+      frames: ['fxBlueThrust1', 'fxBlueThrust2', 'fxBlueThrust3', 'fxBlueThrust4'],
       pointsLeft: true,
-      heightMult: 0.94,
-      anchorX: 1.04,
+      heightMult: 0.56,
+      anchorX: 1.0,
       anchorY: 0.5,
+      isThrust: true,
     },
     red_thrust: {
       frames: ['fxRedThrust1', 'fxRedThrust2', 'fxRedThrust3', 'fxRedThrust4'],
       pointsLeft: true,
-      heightMult: 0.96,
-      anchorX: 1.04,
+      heightMult: 0.58,
+      anchorX: 1.0,
       anchorY: 0.5,
+      isThrust: true,
     },
     cyan_spear: {
-      frames: ['fxCyanSpear1', 'fxCyanSpear2', 'fxCyanSpear3', 'fxCyanLance1', 'fxCyanLance2', 'fxCyanLance3'],
+      frames: ['fxCyanSpear1', 'fxCyanSpear2', 'fxCyanLance1', 'fxCyanLance2', 'fxCyanLance3'],
       pointsLeft: true,
-      heightMult: 0.92,
-      anchorX: 1.02,
+      heightMult: 0.56,
+      anchorX: 1.0,
       anchorY: 0.5,
+      isThrust: true,
     },
     blue_heavy: {
       frames: ['fxBlueSlamArc', 'fxBlueHeavyArc1', 'fxBlueHeavyArc2'],
@@ -2750,6 +3166,29 @@ export function renderArenaFrame(ctx: CanvasRenderingContext2D, state: ArenaRend
       leadDist: 56,
       bottomAlign: true,
     },
+    hammer_slam: {
+      frames: ['fxBlueSlamArc', 'fxBlueHeavyArc1'],
+      pointsLeft: true,
+      heightMult: 1.2,
+      anchorX: 0.5,
+      anchorY: 0.5,
+    },
+    axe_chop_blue: {
+      frames: ['fxBlueSlash1', 'fxBlueSlash3', 'fxBlueSlash5'],
+      pointsLeft: true,
+      heightMult: 0.92,
+      anchorX: 0.5,
+      anchorY: 0.55,
+      isCompactChop: true,
+    },
+    axe_chop_red: {
+      frames: ['fxRedSlash1', 'fxRedSlash3'],
+      pointsLeft: true,
+      heightMult: 0.92,
+      anchorX: 0.5,
+      anchorY: 0.55,
+      isCompactChop: true,
+    },
   };
 
   for (const s of state.slashes) {
@@ -2761,7 +3200,9 @@ export function renderArenaFrame(ctx: CanvasRenderingContext2D, state: ArenaRend
 
     const style: WeaponSlashStyle =
       s.vfxStyle ??
-      (s.isSpin
+      (s.isHammerCircle
+        ? 'hammer_slam'
+        : s.isSpin
         ? 'spin_dome'
         : s.weaponKind === 'spear'
         ? s.isBlue
@@ -2777,6 +3218,54 @@ export function renderArenaFrame(ctx: CanvasRenderingContext2D, state: ArenaRend
           : 'white_flurry'
         : 'blue_slash');
 
+    // Clean, grounded 360° stone-dust shockwave ellipse matching exact Hammer damage radius
+    if (style === 'hammer_slam' || s.isHammerCircle) {
+      const expand = 1 - Math.pow(1 - Math.min(1, prog * 1.65), 3);
+      const rx = Math.max(20, s.radius * (0.24 + 0.76 * expand));
+      const ry = rx / 1.35;
+      const rimColor = s.isBlue ? '#7DD3FC' : '#E7D8B8';
+      const innerFade = Math.max(0, 1 - prog * 1.12);
+
+      ctx.save();
+      ctx.translate(0, 24); // Ground plane directly under player feet
+
+      // Crisp outer earth-dust shockwave ring (no heavy neon wash, no sun-ray spikes)
+      ctx.globalAlpha = innerFade * (s.isBlue ? 0.9 : 0.85);
+      ctx.strokeStyle = rimColor;
+      ctx.lineWidth = Math.max(1.5, (s.isBlue ? 5 : 4.2) * (1 - prog * 0.65));
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Secondary trailing fine dust ring
+      if (expand > 0.2) {
+        ctx.globalAlpha = innerFade * 0.48;
+        ctx.strokeStyle = s.isBlue ? '#E0F2FE' : '#B89B72';
+        ctx.lineWidth = Math.max(1, 2.2 * (1 - prog * 0.6));
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx * 0.86, ry * 0.86, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Small grounded stone/dust flecks kicking up along the ring rim
+      const fleckCount = 8;
+      ctx.fillStyle = s.isBlue ? '#BAE6FD' : '#C7B08B';
+      ctx.globalAlpha = innerFade * 0.75;
+      for (let fi = 0; fi < fleckCount; fi++) {
+        const ang = (fi / fleckCount) * Math.PI * 2 + 0.25;
+        const fx = Math.cos(ang) * rx * 0.95;
+        const fy = Math.sin(ang) * ry * 0.95 - prog * 10 * (fi % 2 === 0 ? 1 : 0.65);
+        const fSize = Math.max(1.5, (1 - prog) * 3.4);
+        ctx.beginPath();
+        ctx.arc(fx, fy, fSize, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+      ctx.restore();
+      continue;
+    }
+
     const seqDef = SLASH_SEQUENCES[style];
     const fIdx = Math.min(seqDef.frames.length - 1, Math.floor(prog * seqDef.frames.length));
     const frameKey = seqDef.frames[fIdx];
@@ -2790,9 +3279,22 @@ export function renderArenaFrame(ctx: CanvasRenderingContext2D, state: ArenaRend
         ctx.globalCompositeOperation = 'lighter';
       }
       if (s.isSpin || style === 'spin_dome') {
-        const dh = s.radius * 1.62;
+        const dh = s.radius * 1.56;
         const dw = frameImg.naturalWidth * (dh / frameImg.naturalHeight);
+        const spinTint = s.accentColor ?? (s.isBlue ? '#38BDF8' : '#F59E0B');
+        ctx.save();
+        ctx.shadowColor = spinTint;
+        ctx.shadowBlur = 12;
         ctx.drawImage(frameImg, -dw / 2, -dh * 0.58 + 20, dw, dh);
+        ctx.restore();
+        ctx.save();
+        ctx.strokeStyle = spinTint;
+        ctx.globalAlpha *= 0.62;
+        ctx.lineWidth = s.weaponKind === 'greatsword' ? 5 : 3.2;
+        ctx.beginPath();
+        ctx.ellipse(0, 12, s.radius * 0.92, s.radius * 0.3, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
       } else if (style === 'cyan_jaw' || style === 'red_jaw') {
         const targetH = Math.max(58, s.radius * seqDef.heightMult);
         const targetW = frameImg.naturalWidth * (targetH / frameImg.naturalHeight);
@@ -2800,6 +3302,21 @@ export function renderArenaFrame(ctx: CanvasRenderingContext2D, state: ArenaRend
           frameImg,
           s.facing * 26 - targetW * seqDef.anchorX,
           24 - targetH * seqDef.anchorY,
+          targetW,
+          targetH
+        );
+      } else if (seqDef.isCompactChop) {
+        // Compact downward-diagonal axe cleave strictly hugging close-range axe reach
+        const chopDist = Math.min(38, s.radius * 0.52);
+        const targetH = Math.max(52, Math.min(s.isBlue ? 84 : 72, s.radius * seqDef.heightMult));
+        const targetW = frameImg.naturalWidth * (targetH / frameImg.naturalHeight);
+        ctx.translate(s.facing * chopDist, 4);
+        ctx.scale(-s.facing, 1);
+        ctx.rotate(-0.46 + prog * 0.18);
+        ctx.drawImage(
+          frameImg,
+          -targetW * seqDef.anchorX,
+          -targetH * seqDef.anchorY,
           targetW,
           targetH
         );
@@ -2815,6 +3332,49 @@ export function renderArenaFrame(ctx: CanvasRenderingContext2D, state: ArenaRend
         const drawX = -leadDist - targetW * seqDef.anchorX;
         const drawY = seqDef.bottomAlign ? 28 - targetH * seqDef.anchorY : -targetH * seqDef.anchorY;
         ctx.drawImage(frameImg, drawX, drawY, targetW, targetH);
+      } else if (seqDef.isThrust) {
+        // Fit thrust sprite cleanly within spear reach without stretching or protruding extra streaks
+        const extT = prog < 0.28 ? 1 - Math.pow(1 - prog / 0.28, 3) : 1;
+        const spearYOffset = 8;
+        const maxW = Math.max(92, Math.min(s.isBlue ? 186 : 162, s.radius * 0.96));
+        const maxH = s.isBlue ? 56 : 44;
+        const fitScale = Math.min(maxW / frameImg.naturalWidth, maxH / frameImg.naturalHeight);
+        const drawW = frameImg.naturalWidth * fitScale;
+        const drawH = frameImg.naturalHeight * fitScale;
+        const travel = 20 + extT * (s.isBlue ? 24 : 18);
+        const tipX = travel + drawW;
+        const tipColor = style === 'red_thrust' ? '#FDE047' : '#FFFFFF';
+
+        ctx.scale(s.facing, 1);
+
+        // Flip left-facing thrust sprite so the sharp point faces RIGHT (+X)
+        ctx.save();
+        ctx.scale(-1, 1);
+        ctx.drawImage(
+          frameImg,
+          -tipX,
+          spearYOffset - drawH * seqDef.anchorY,
+          drawW,
+          drawH
+        );
+        ctx.restore();
+
+        // Compact glint right on the spear point during active extension
+        if (prog > 0.1 && prog < 0.68) {
+          const sparkT = Math.sin(((prog - 0.1) / 0.58) * Math.PI);
+          ctx.save();
+          ctx.translate(tipX - 2, spearYOffset);
+          ctx.fillStyle = tipColor;
+          ctx.globalAlpha *= sparkT;
+          ctx.beginPath();
+          ctx.moveTo(10 * sparkT + 3, 0);
+          ctx.lineTo(0, -(4 * sparkT + 1.5));
+          ctx.lineTo(-(7 * sparkT + 1.5), 0);
+          ctx.lineTo(0, 4 * sparkT + 1.5);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
       } else {
         const flipX = seqDef.pointsLeft ? -s.facing : s.facing;
         ctx.scale(flipX, 1);
@@ -2851,7 +3411,7 @@ export function renderArenaFrame(ctx: CanvasRenderingContext2D, state: ArenaRend
       }
     }
 
-    // Subtle colored accent arc when sprite is still loading
+    // Subtle colored accent fallback when sprite is still loading
     if (!drewSpriteFx) {
       if (s.isSpin) {
         ctx.strokeStyle = '#F59E0B';
@@ -2859,6 +3419,24 @@ export function renderArenaFrame(ctx: CanvasRenderingContext2D, state: ArenaRend
         ctx.beginPath();
         ctx.arc(0, 0, s.radius, 0, Math.PI * 2);
         ctx.stroke();
+      } else if (seqDef.isThrust) {
+        const extT = prog < 0.28 ? 1 - Math.pow(1 - prog / 0.28, 3) : 1;
+        const tipX = 24 + extT * Math.min(74, s.radius * 0.75);
+        ctx.scale(s.facing, 1);
+        ctx.strokeStyle = s.isBlue ? '#38BDF8' : s.accentColor ?? '#E0F2FE';
+        ctx.lineWidth = (s.isBlue ? 8 : 5.5) * t;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(20, 8);
+        ctx.lineTo(tipX, 8);
+        ctx.stroke();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.moveTo(tipX + 14, 8);
+        ctx.lineTo(tipX - 6, 1);
+        ctx.lineTo(tipX - 6, 15);
+        ctx.closePath();
+        ctx.fill();
       } else {
         ctx.scale(s.facing, 1);
         ctx.strokeStyle = s.isBlue ? '#38BDF8' : s.accentColor ?? '#F8FAFC';
@@ -3062,33 +3640,155 @@ export function renderArenaFrame(ctx: CanvasRenderingContext2D, state: ArenaRend
       // 2. Crisp motion-blur kunai wake + real equipped Đao sprite oriented along flight angle
       ctx.translate(proj.x, proj.y);
       ctx.rotate(flightAngle);
-      const blurImg = state.npcSprites?.projKunaiBlur;
-      if (blurImg && blurImg.complete && blurImg.naturalWidth > 0) {
+      const projVis = proj.projVisual ?? 'blade';
+      if (projVis !== 'blade') {
+        const visualMap: Record<Exclude<typeof projVis, 'blade'>, { blur: NpcSpriteKey; solid: NpcSpriteKey; h: number }> = {
+          arrow_blue: { blur: 'projArrowBlueBlur', solid: 'projArrowBlue', h: 16 },
+          arrow_red: { blur: 'projArrowRedBlur', solid: 'projArrowRed', h: 16 },
+          harpoon: { blur: 'projHarpoonBlur', solid: 'projHarpoon', h: 18 },
+          kunai: { blur: 'projKunaiBlur', solid: 'projKunai', h: 16 },
+        };
+        const vm = visualMap[projVis];
+        const pImg = state.npcSprites?.[vm.blur] ?? state.npcSprites?.[vm.solid];
+        if (pImg && pImg.complete && pImg.naturalWidth > 0) {
+          const h = vm.h;
+          const w = pImg.naturalWidth * (h / pImg.naturalHeight);
+          ctx.save();
+          ctx.shadowColor = glowColor;
+          ctx.shadowBlur = 10;
+          ctx.scale(-1, 1);
+          ctx.drawImage(pImg, -w * 0.52, -h / 2, w, h);
+          ctx.restore();
+        }
+      } else {
+        const blurImg = state.npcSprites?.projKunaiBlur;
+        if (blurImg && blurImg.complete && blurImg.naturalWidth > 0) {
+          ctx.save();
+          ctx.globalAlpha = proj.isBlue ? 0.65 : 0.4;
+          const bh = proj.isBlue ? 20 : 15;
+          const bw = blurImg.naturalWidth * (bh / blurImg.naturalHeight);
+          ctx.drawImage(blurImg, -bw * 0.92, -bh / 2, bw, bh);
+          ctx.restore();
+        }
+        const wImg = proj.weaponId ? state.arsenalSprites?.[proj.weaponId] : undefined;
+        if (wImg && wImg.complete && wImg.naturalWidth > 0) {
+          const h = proj.isBlue ? 21 : 17;
+          const w = wImg.naturalWidth * (h / wImg.naturalHeight);
+          ctx.save();
+          ctx.shadowColor = glowColor;
+          ctx.shadowBlur = proj.isBlue ? 16 : 8;
+          // Atlas weapon sprites point LEFT (-X), so flip to point forward (+X along flight)
+          ctx.scale(-1, 1);
+          ctx.drawImage(wImg, -w * 0.52, -h / 2, w, h);
+          ctx.restore();
+        } else {
+          const fallbackImg = state.npcSprites?.projKunai;
+          if (fallbackImg && fallbackImg.complete && fallbackImg.naturalWidth > 0) {
+            const h = proj.isBlue ? 20 : 16;
+            const w = fallbackImg.naturalWidth * (h / fallbackImg.naturalHeight);
+            ctx.drawImage(fallbackImg, -w / 2, -h / 2, w, h);
+          }
+        }
+      }
+    } else if (proj.kind === 'pierce_wave') {
+      const dir: 1 | -1 = proj.facing ?? (proj.vx >= 0 ? 1 : -1);
+      const waveCol = proj.accentColor ?? '#38BDF8';
+      const fade = Math.max(0, Math.min(1, (proj.duration - proj.elapsed) / 0.14));
+      // Tapered energy wake behind traveling wave
+      if (proj.trail && proj.trail.length > 1) {
         ctx.save();
-        ctx.globalAlpha = proj.isBlue ? 0.65 : 0.4;
-        const bh = proj.isBlue ? 20 : 15;
-        const bw = blurImg.naturalWidth * (bh / blurImg.naturalHeight);
-        ctx.drawImage(blurImg, -bw * 0.92, -bh / 2, bw, bh);
+        for (let ti = 1; ti < proj.trail.length; ti++) {
+          const p0 = proj.trail[ti - 1];
+          const p1 = proj.trail[ti];
+          const ratio = ti / proj.trail.length;
+          ctx.strokeStyle = waveCol;
+          ctx.globalAlpha = ratio * 0.52 * fade;
+          ctx.lineWidth = (proj.waveStyle === 'heavy' ? 18 : 11) * ratio;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(p0.x, p0.y);
+          ctx.lineTo(p1.x, p1.y);
+          ctx.stroke();
+        }
         ctx.restore();
       }
-      const wImg = proj.weaponId ? state.arsenalSprites?.[proj.weaponId] : undefined;
-      if (wImg && wImg.complete && wImg.naturalWidth > 0) {
-        const h = proj.isBlue ? 21 : 17;
-        const w = wImg.naturalWidth * (h / wImg.naturalHeight);
-        ctx.save();
-        ctx.shadowColor = glowColor;
-        ctx.shadowBlur = proj.isBlue ? 16 : 8;
-        // Atlas weapon sprites point LEFT (-X), so flip to point forward (+X along flight)
-        ctx.scale(-1, 1);
-        ctx.drawImage(wImg, -w * 0.52, -h / 2, w, h);
-        ctx.restore();
-      } else {
-        const fallbackImg = state.npcSprites?.projKunai;
-        if (fallbackImg && fallbackImg.complete && fallbackImg.naturalWidth > 0) {
-          const h = proj.isBlue ? 20 : 16;
-          const w = fallbackImg.naturalWidth * (h / fallbackImg.naturalHeight);
-          ctx.drawImage(fallbackImg, -w / 2, -h / 2, w, h);
+      ctx.translate(proj.x, proj.y);
+      ctx.scale(dir, 1);
+      ctx.globalAlpha = fade;
+      if (proj.waveStyle === 'spear') {
+        const lKeys: NpcSpriteKey[] = ['fxCyanLance1', 'fxCyanLance2', 'fxCyanLance3'];
+        const lImg = state.npcSprites?.[lKeys[Math.floor(state.time * 18) % lKeys.length]];
+        if (lImg && lImg.complete && lImg.naturalWidth > 0) {
+          const h = 46;
+          const w = lImg.naturalWidth * (h / lImg.naturalHeight);
+          ctx.save();
+          ctx.scale(-1, 1);
+          ctx.shadowColor = waveCol;
+          ctx.shadowBlur = 12;
+          ctx.drawImage(lImg, -w * 0.72, -h / 2, w, h);
+          ctx.restore();
+        } else {
+          ctx.fillStyle = waveCol;
+          ctx.beginPath();
+          ctx.moveTo(34, 0);
+          ctx.lineTo(-22, -14);
+          ctx.lineTo(-10, 0);
+          ctx.lineTo(-22, 14);
+          ctx.closePath();
+          ctx.fill();
         }
+      } else if (proj.waveStyle === 'heavy') {
+        const hImg = state.npcSprites?.fxRedHeavyArc;
+        if (hImg && hImg.complete && hImg.naturalWidth > 0) {
+          const h = 68;
+          const w = hImg.naturalWidth * (h / hImg.naturalHeight);
+          ctx.save();
+          ctx.scale(-1, 1);
+          ctx.shadowColor = '#F97316';
+          ctx.shadowBlur = 12;
+          ctx.drawImage(hImg, -w * 0.55, -h * 0.62, w, h);
+          ctx.restore();
+        } else {
+          ctx.strokeStyle = waveCol;
+          ctx.lineWidth = 10;
+          ctx.beginPath();
+          ctx.arc(-8, 4, 34, -0.9, 0.9);
+          ctx.stroke();
+        }
+      } else if (proj.waveStyle === 'dagger') {
+        ctx.shadowColor = waveCol;
+        ctx.shadowBlur = 12;
+        ctx.fillStyle = waveCol;
+        ctx.beginPath();
+        ctx.moveTo(30, 0);
+        ctx.lineTo(-14, -18);
+        ctx.lineTo(0, 0);
+        ctx.lineTo(-14, 18);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.moveTo(22, 0);
+        ctx.lineTo(-4, -8);
+        ctx.lineTo(4, 0);
+        ctx.lineTo(-4, 8);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        // Sword crescent wave traveling horizontally forward
+        ctx.shadowColor = waveCol;
+        ctx.shadowBlur = 14;
+        ctx.strokeStyle = waveCol;
+        ctx.lineWidth = 10;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(-16, 0, 38, -0.95, 0.95);
+        ctx.stroke();
+        ctx.strokeStyle = '#E0F2FE';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(-14, 0, 36, -0.82, 0.82);
+        ctx.stroke();
       }
     }
     ctx.restore();
@@ -3390,24 +4090,107 @@ export function renderArenaFrame(ctx: CanvasRenderingContext2D, state: ArenaRend
     }
   }
 
-  // 10i. Purple Arcane Flame Pillars (npc_1513..1517)
+  // 10i. Elemental Pillars: Purple Arcane Flame, Icy Frost Burst, Rising Fire Column & Roar Wave
   for (const ap of state.arcanePillars ?? []) {
-    if (ap.kind !== 'flame') continue;
     const prog = Math.max(0, Math.min(1, 1 - ap.life / ap.maxLife));
-    const fSeq: NpcSpriteKey[] = [
-      'fxArcaneFlame1',
-      'fxArcaneFlame2',
-      'fxArcaneFlame3',
-      'fxArcaneFlame4',
-      'fxArcaneFlame5',
-    ];
-    const fImg = state.npcSprites?.[fSeq[Math.min(4, Math.floor(prog * 5))]];
-    if (fImg && fImg.complete && fImg.naturalWidth > 0) {
-      const fh = 112 * ap.scale;
-      const fw = fImg.naturalWidth * (fh / fImg.naturalHeight);
+    if (ap.kind === 'flame') {
+      const fSeq: NpcSpriteKey[] = [
+        'fxArcaneFlame1',
+        'fxArcaneFlame2',
+        'fxArcaneFlame3',
+        'fxArcaneFlame4',
+        'fxArcaneFlame5',
+      ];
+      const fImg = state.npcSprites?.[fSeq[Math.min(4, Math.floor(prog * 5))]];
+      if (fImg && fImg.complete && fImg.naturalWidth > 0) {
+        const fh = 112 * ap.scale;
+        const fw = fImg.naturalWidth * (fh / fImg.naturalHeight);
+        ctx.save();
+        ctx.globalAlpha = prog > 0.72 ? Math.max(0, (1 - prog) / 0.28) : 0.94;
+        ctx.drawImage(fImg, ap.x - fw / 2, ap.y - fh * 0.94, fw, fh);
+        ctx.restore();
+      }
+    } else if (ap.kind === 'frost_burst') {
+      const alpha = prog > 0.65 ? Math.max(0, (1 - prog) / 0.35) : 0.88;
       ctx.save();
-      ctx.globalAlpha = prog > 0.72 ? Math.max(0, (1 - prog) / 0.28) : 0.94;
-      ctx.drawImage(fImg, ap.x - fw / 2, ap.y - fh * 0.94, fw, fh);
+      ctx.translate(ap.x, ap.y);
+      // Ground frost mist ring
+      const rx = (52 + prog * 96) * ap.scale;
+      const ry = (18 + prog * 30) * ap.scale;
+      const grad = ctx.createRadialGradient(0, 0, 8, 0, 0, rx);
+      grad.addColorStop(0, `rgba(224, 242, 254, ${alpha * 0.35})`);
+      grad.addColorStop(0.65, `rgba(34, 211, 238, ${alpha * 0.26})`);
+      grad.addColorStop(1, 'rgba(34, 211, 238, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = `rgba(103, 232, 249, ${alpha * 0.75})`;
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+      // Radial crisp ice crystal spikes (non-obstructing)
+      for (let k = 0; k < 8; k++) {
+        const ang = (k / 8) * Math.PI * 2 + 0.2;
+        const dist = (26 + prog * 72) * ap.scale;
+        const sx = Math.cos(ang) * dist;
+        const sy = Math.sin(ang) * dist * 0.34 - 4;
+        const spikeH = (26 - prog * 10) * ap.scale * (k % 2 === 0 ? 1.15 : 0.82);
+        ctx.fillStyle = k % 2 === 0 ? `rgba(103, 232, 249, ${alpha * 0.82})` : `rgba(224, 242, 254, ${alpha * 0.88})`;
+        ctx.beginPath();
+        ctx.moveTo(sx - 5.5, sy);
+        ctx.lineTo(sx, sy - spikeH);
+        ctx.lineTo(sx + 5.5, sy);
+        ctx.closePath();
+        ctx.fill();
+      }
+      // Existing shatter sprite burst at peak
+      const dImg = state.npcSprites?.[prog < 0.45 ? 'fxWolfShatter' : prog < 0.75 ? 'fxWolfDiamonds1' : 'fxWolfDiamonds2'];
+      if (dImg && dImg.complete && dImg.naturalWidth > 0) {
+        const dh = 92 * ap.scale;
+        const dw = dImg.naturalWidth * (dh / dImg.naturalHeight);
+        ctx.globalAlpha = alpha * 0.62;
+        ctx.drawImage(dImg, -dw / 2, -dh * 0.76, dw, dh);
+      }
+      ctx.restore();
+    } else if (ap.kind === 'fire_column') {
+      const fKeys: NpcSpriteKey[] = ['fireFlame1', 'fireFlame2', 'fireFlame3', 'fireFlame4', 'fireFlame5'];
+      const fImg = state.npcSprites?.[fKeys[Math.min(4, Math.floor(prog * 5))]];
+      const baseImg = state.npcSprites?.fireRingBase;
+      const alpha = prog > 0.62 ? Math.max(0, (1 - prog) / 0.38) : 0.92;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      if (baseImg && baseImg.complete && baseImg.naturalWidth > 0) {
+        const bw = (98 + prog * 34) * ap.scale;
+        const bh = 36 * ap.scale;
+        ctx.drawImage(baseImg, ap.x - bw / 2, ap.y - bh * 0.6, bw, bh);
+      }
+      if (fImg && fImg.complete && fImg.naturalWidth > 0) {
+        const fh = (104 + prog * 28) * ap.scale;
+        const fw = fImg.naturalWidth * (fh / fImg.naturalHeight);
+        ctx.drawImage(fImg, ap.x - fw / 2, ap.y - fh * 0.92, fw, fh);
+      }
+      ctx.restore();
+    } else if (ap.kind === 'roar_wave') {
+      const alpha = Math.max(0, 1 - prog);
+      ctx.save();
+      ctx.translate(ap.x, ap.y - 26);
+      for (let r = 0; r < 3; r++) {
+        const rp = Math.max(0, Math.min(1, prog - r * 0.14));
+        if (rp <= 0) continue;
+        const rad = (20 + rp * 112) * ap.scale;
+        ctx.strokeStyle = r === 1 ? `rgba(250, 204, 21, ${(1 - rp) * 0.8})` : `rgba(251, 113, 133, ${(1 - rp) * 0.85})`;
+        ctx.lineWidth = Math.max(1.5, (5 - r) * (1 - rp * 0.6));
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rad, rad * 0.48, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      const rImg = state.npcSprites?.fxWolfRoar;
+      if (rImg && rImg.complete && rImg.naturalWidth > 0 && prog < 0.72) {
+        const rh = 72 * ap.scale;
+        const rw = rImg.naturalWidth * (rh / rImg.naturalHeight);
+        ctx.globalAlpha = alpha * 0.68;
+        ctx.drawImage(rImg, -rw / 2, -rh * 0.85, rw, rh);
+      }
       ctx.restore();
     }
   }
@@ -3434,6 +4217,19 @@ export function renderArenaFrame(ctx: CanvasRenderingContext2D, state: ArenaRend
     const isImpact = prog >= 0.7;
     if (!isImpact) {
       const fallT = prog / 0.7;
+      // Ground warning target reticle so player clearly reads incoming meteor impact zone
+      ctx.save();
+      const targetRx = (72 - fallT * 20) * md.scale;
+      const targetRy = targetRx * 0.34;
+      ctx.strokeStyle = md.kind === 'meteor' ? `rgba(249, 115, 22, ${0.42 + fallT * 0.45})` : `rgba(239, 68, 68, ${0.4 + fallT * 0.4})`;
+      ctx.fillStyle = md.kind === 'meteor' ? `rgba(239, 68, 68, ${0.08 + fallT * 0.14})` : `rgba(239, 68, 68, ${0.06 + fallT * 0.1})`;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.ellipse(md.x, md.y, targetRx, targetRy, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
       const curX = md.startX + (md.x - md.startX) * fallT;
       const curY = md.startY + (md.y - md.startY) * fallT;
       const keyMap: Record<typeof md.kind, NpcSpriteKey> = {
@@ -3639,12 +4435,14 @@ export function renderHeroPreview(
   const isHeavyPreviewSword =
     resolvedWeapon.category === 'sword' &&
     (resolvedWeapon.targetHeight >= 18 || resolvedWeapon.knockbackMult >= 1.32);
-  const previewWeapon: 'sword' | 'katana' | 'spear' | 'greatsword' | 'twinblade' =
+  const previewWeapon: 'sword' | 'katana' | 'spear' | 'axe' | 'hammer' | 'greatsword' | 'twinblade' =
     resolvedWeapon.category === 'spear'
       ? 'spear'
-      : isHeavyPreviewSword ||
-        resolvedWeapon.category === 'axe' ||
-        resolvedWeapon.category === 'hammer'
+      : resolvedWeapon.category === 'hammer'
+      ? 'hammer'
+      : resolvedWeapon.category === 'axe'
+      ? 'axe'
+      : isHeavyPreviewSword
       ? 'greatsword'
       : resolvedWeapon.category === 'dagger'
       ? 'twinblade'
@@ -3661,9 +4459,9 @@ export function renderHeroPreview(
   });
 
   const targetH = 68;
-  const weaponScale = scale * 0.88 * (targetH / 62);
+  const weaponScale = scale * 0.92 * (targetH / 62);
   const drawPreviewWeapon = () => {
-    const drewReal = drawPlayerArsenalWeaponOverlay(
+    drawPlayerArsenalWeaponOverlay(
       ctx,
       arsenalSprites,
       resolvedWeapon,
@@ -3678,29 +4476,10 @@ export function renderHeroPreview(
         handX: action.handX,
         handY: action.handY,
         swingOverrideAngle: action.swingOverrideAngle,
-        showWingGrip: false,
+        showWingGrip: true,
         time,
       }
     );
-    if (!drewReal) {
-      drawWeaponPropOverlay(
-        ctx,
-        cx,
-        cy,
-        1,
-        weaponScale,
-        previewWeapon,
-        0,
-        false,
-        {
-          handX: action.handX,
-          handY: action.handY,
-          swingOverrideAngle: action.swingOverrideAngle,
-          accentColor: costume.accentColor,
-          showWingGrip: false,
-        }
-      );
-    }
   };
 
   if (action.behindBody) {
@@ -3722,6 +4501,7 @@ export function renderHeroPreview(
     );
     if (!action.behindBody) {
       drawPreviewWeapon();
+      drawRealRoosterArmOverlay(ctx, npcSprites, action.key, cx, cy, 1, scale * 0.92, targetH);
     }
   } else {
     const drewFallback = drawNpcSprite(ctx, npcSprites, 'idle', cx, cy, 1, scale * 0.95, 72);

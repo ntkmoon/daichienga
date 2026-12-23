@@ -77,6 +77,14 @@ export function RoosterPreview({
       wImg.src = weaponDef.spriteUrl;
       arsenalSprites[weaponDef.id] = wImg;
       arsenalSprites[weaponDef.spriteUrl] = wImg;
+      if (weaponDef.shaftSpec) {
+        const midImg = new Image();
+        midImg.src = weaponDef.shaftSpec.midUrl;
+        arsenalSprites[weaponDef.shaftSpec.midUrl] = midImg;
+        const endImg = new Image();
+        endImg.src = weaponDef.shaftSpec.endUrl;
+        arsenalSprites[weaponDef.shaftSpec.endUrl] = endImg;
+      }
     }
     for (const hKey of PREVIEW_HELMET_KEYS) {
       const hDef = ENEMY_ARSENAL_HELMETS[hKey];
