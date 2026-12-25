@@ -18,8 +18,8 @@ import {
 } from './game/constants';
 import { pollGamepad, resetGamepadState } from './game/gamepad';
 import { sound } from './game/sound';
+import { isTouchLikeDevice, requestAppFullscreen } from './hooks/usePlayViewport';
 import {
-  CostumeId,
   GameScreen,
   MatchSummary,
   PlayerSaveData,
@@ -83,6 +83,7 @@ export default function App() {
   }, []);
 
   const startTournamentStage = useCallback((stage: number) => {
+    if (isTouchLikeDevice()) requestAppFullscreen();
     setLastSummary(null);
     setPlayMode('TOURNAMENT');
     setActiveStage(stage);
@@ -91,6 +92,7 @@ export default function App() {
   }, []);
 
   const startEndlessArena = useCallback(() => {
+    if (isTouchLikeDevice()) requestAppFullscreen();
     setLastSummary(null);
     setCoopRoom(null);
     setCoopResult(null);
@@ -190,25 +192,6 @@ export default function App() {
           [key]: prev.upgrades[key] + 1,
         },
       };
-    });
-  }, []);
-
-  const handleBuyCostume = useCallback((id: CostumeId, cost: number) => {
-    setSaveData((prev) => {
-      if (prev.gold < cost || prev.unlockedCostumes.includes(id)) return prev;
-      return {
-        ...prev,
-        gold: prev.gold - cost,
-        unlockedCostumes: [...prev.unlockedCostumes, id],
-        equippedCostume: id,
-      };
-    });
-  }, []);
-
-  const handleEquipCostume = useCallback((id: CostumeId) => {
-    setSaveData((prev) => {
-      if (!prev.unlockedCostumes.includes(id)) return prev;
-      return { ...prev, equippedCostume: id };
     });
   }, []);
 
@@ -434,8 +417,6 @@ export default function App() {
     return (
       <ArmoryScreen
         saveData={saveData}
-        onBuyCostume={handleBuyCostume}
-        onEquipCostume={handleEquipCostume}
         onBuyWeapon={handleBuyWeapon}
         onEquipWeapon={handleEquipWeapon}
         onBuyHelmet={handleBuyHelmet}

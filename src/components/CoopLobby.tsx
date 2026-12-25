@@ -35,6 +35,7 @@ import { getEquippedHelmetDef } from '../game/helmets';
 import { sound } from '../game/sound';
 import { PlayerSaveData, PlayMode } from '../game/types';
 import { getEquippedWeaponDef } from '../game/weapons';
+import { isTouchLikeDevice, requestAppFullscreen } from '../hooks/usePlayViewport';
 import { RoosterPreview } from './RoosterPreview';
 
 interface CoopLobbyProps {
@@ -507,6 +508,7 @@ export function CoopLobby({
                     <button
                       disabled={!allReady}
                       onClick={() => {
+                        if (isTouchLikeDevice()) requestAppFullscreen();
                         sound.dodge();
                         coopClient.send({ type: 'start_match' });
                       }}
@@ -519,6 +521,7 @@ export function CoopLobby({
                 ) : (
                   <button
                     onClick={() => {
+                      if (isTouchLikeDevice() && !(selfPlayer?.ready ?? false)) requestAppFullscreen();
                       sound.dodge();
                       coopClient.send({ type: 'set_ready', ready: !(selfPlayer?.ready ?? false) });
                     }}

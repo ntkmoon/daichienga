@@ -174,6 +174,7 @@ export function BattleArena({
   gamepadConnectedRef.current = gamepadConnected;
   const { isTouchMode, isPortrait, isFullscreen, canFullscreen, toggleFullscreen } = usePlayViewport();
   const isTouchPortrait = isTouchMode && isPortrait;
+  const isTouchLandscape = isTouchMode && !isPortrait;
 
   const stats = computePlayerStats(saveData);
   const stageCfg = getStageConfig(stage);
@@ -4066,8 +4067,18 @@ export function BattleArena({
         />
 
         {/* Top-Left HUD Overlay: HP Bar + Gold Counter + Co-op teammates */}
-        <div className="absolute top-2 left-2.5 sm:top-3 sm:left-3.5 z-10 flex flex-col items-start gap-1 sm:gap-1.5 pointer-events-none">
-          <div className="relative w-36 sm:w-56 md:w-64 h-4 sm:h-6">
+        <div
+          className={`absolute z-10 flex flex-col items-start pointer-events-none ${
+            isTouchLandscape ? 'top-1.5 left-2 gap-0.5' : 'top-2 left-2.5 sm:top-3 sm:left-3.5 gap-1 sm:gap-1.5'
+          }`}
+        >
+          <div
+            className={`relative ${
+              isTouchLandscape
+                ? 'w-[clamp(96px,46dvh,188px)] h-[clamp(14px,5.8dvh,22px)]'
+                : 'w-36 sm:w-56 md:w-64 h-4 sm:h-6'
+            }`}
+          >
             <img
               src={GAME_ASSETS.hpBarBg}
               alt=""
@@ -4089,19 +4100,27 @@ export function BattleArena({
               <img
                 src={GAME_ASSETS.labelHp}
                 alt="HP"
-                className="h-2.5 sm:h-3.5 w-auto object-contain drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]"
+                className={`${
+                  isTouchLandscape ? 'h-[62%]' : 'h-2.5 sm:h-3.5'
+                } w-auto object-contain drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]`}
               />
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5 pl-0.5 pt-0.5">
+          <div className="flex items-center gap-1 pl-0.5 pt-0.5">
             <img
               src={GAME_ASSETS.goldCoin}
               alt="G"
-              className="w-4 h-4 sm:w-7 sm:h-7 object-contain drop-shadow-[0_2px_2px_rgba(0,0,0,0.9)]"
+              className={`${
+                isTouchLandscape
+                  ? 'w-[clamp(14px,5.5dvh,22px)] h-[clamp(14px,5.5dvh,22px)]'
+                  : 'w-4 h-4 sm:w-7 sm:h-7'
+              } object-contain drop-shadow-[0_2px_2px_rgba(0,0,0,0.9)]`}
             />
             <span
-              className="font-mono-num text-sm sm:text-lg font-black text-[#FACC15] leading-none"
+              className={`font-mono-num font-black text-[#FACC15] leading-none tabular-nums ${
+                isTouchLandscape ? 'text-[clamp(11px,4.5dvh,16px)]' : 'text-sm sm:text-lg'
+              }`}
               style={{ textShadow: '0 2px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000' }}
             >
               {hud.goldEarned.toLocaleString('en-US')}
@@ -4109,13 +4128,15 @@ export function BattleArena({
           </div>
 
           {hud.teammates.length > 0 && (
-            <div className="flex flex-col gap-1 pt-0.5 pl-0.5 pointer-events-none">
+            <div className="flex flex-col gap-0.5 pt-0.5 pl-0.5 pointer-events-none">
               {hud.teammates.map((tm) => {
                 const tPct = Math.max(0, Math.min(100, (tm.hp / Math.max(1, tm.maxHp)) * 100));
                 return (
                   <div
                     key={tm.id}
-                    className="flex items-center gap-1.5 px-1.5 py-0.5 rounded bg-black/55 border border-white/15 w-28 sm:w-40"
+                    className={`flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/55 border border-white/15 ${
+                      isTouchLandscape ? 'w-[clamp(88px,36dvh,148px)]' : 'w-28 sm:w-40'
+                    }`}
                   >
                     <span
                       className="text-[9px] font-black px-1 rounded text-slate-950 shrink-0"
@@ -4145,13 +4166,21 @@ export function BattleArena({
         </div>
 
         {/* Top-Right Controls: Endless Cash-Out + Fullscreen + Mute + Pause */}
-        <div className="absolute top-2 right-2.5 sm:top-3 sm:right-3.5 z-10 flex items-center gap-1.5 sm:gap-2">
+        <div
+          className={`absolute z-10 flex items-center ${
+            isTouchLandscape ? 'top-1.5 right-2 gap-1' : 'top-2 right-2.5 sm:top-3 sm:right-3.5 gap-1.5 sm:gap-2'
+          }`}
+        >
           {mode === 'ENDLESS' && (
             <button
               type="button"
               onClick={() => actionsRef.current?.cashOutEndless()}
-              className={`px-2.5 font-extrabold bg-amber-400 hover:bg-amber-300 text-slate-950 rounded-lg border-2 border-black shadow cursor-pointer whitespace-nowrap ${
-                isTouchMode ? 'h-9 text-[11px]' : 'py-1 text-[11px] sm:text-xs'
+              className={`px-2 font-extrabold bg-amber-400 hover:bg-amber-300 text-slate-950 rounded-lg border-2 border-black shadow cursor-pointer whitespace-nowrap ${
+                isTouchLandscape
+                  ? 'h-[clamp(28px,10.5dvh,36px)] text-[clamp(9px,3.2dvh,11px)]'
+                  : isTouchMode
+                    ? 'h-9 text-[11px]'
+                    : 'py-1 text-[11px] sm:text-xs'
               }`}
               title="Kết thúc đấu trường và mang toàn bộ vàng về nâng cấp"
             >
@@ -4163,29 +4192,49 @@ export function BattleArena({
               type="button"
               onClick={toggleFullscreen}
               className={`rounded-lg bg-black/50 hover:bg-black/70 border border-white/25 text-white flex items-center justify-center transition-colors cursor-pointer ${
-                isTouchMode ? 'w-9 h-9' : 'w-8 h-8'
+                isTouchLandscape
+                  ? 'w-[clamp(28px,10.5dvh,36px)] h-[clamp(28px,10.5dvh,36px)]'
+                  : isTouchMode
+                    ? 'w-9 h-9'
+                    : 'w-8 h-8'
               }`}
               aria-label={isFullscreen ? 'Thoát toàn màn hình' : 'Toàn màn hình'}
               title={isFullscreen ? 'Thoát toàn màn hình' : 'Toàn màn hình'}
             >
-              {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+              {isFullscreen ? (
+                <Minimize2 className={isTouchLandscape ? 'w-[48%] h-[48%]' : 'w-4 h-4'} />
+              ) : (
+                <Maximize2 className={isTouchLandscape ? 'w-[48%] h-[48%]' : 'w-4 h-4'} />
+              )}
             </button>
           )}
           <button
             type="button"
             onClick={onToggleMute}
             className={`rounded-lg bg-black/50 hover:bg-black/70 border border-white/25 text-white flex items-center justify-center transition-colors cursor-pointer ${
-              isTouchMode ? 'w-9 h-9' : 'w-8 h-8'
+              isTouchLandscape
+                ? 'w-[clamp(28px,10.5dvh,36px)] h-[clamp(28px,10.5dvh,36px)]'
+                : isTouchMode
+                  ? 'w-9 h-9'
+                  : 'w-8 h-8'
             }`}
             aria-label={saveData.muted ? 'Bật âm thanh' : 'Tắt âm thanh'}
           >
-            {saveData.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+            {saveData.muted ? (
+              <VolumeX className={isTouchLandscape ? 'w-[48%] h-[48%]' : 'w-4 h-4'} />
+            ) : (
+              <Volume2 className={isTouchLandscape ? 'w-[48%] h-[48%]' : 'w-4 h-4'} />
+            )}
           </button>
           <button
             type="button"
             onClick={() => setPaused((p) => !p)}
             className={`rounded-lg overflow-hidden active:scale-95 transition-transform cursor-pointer flex items-center justify-center ${
-              isTouchMode ? 'w-10 h-10' : 'w-8 h-8 sm:w-9 sm:h-9'
+              isTouchLandscape
+                ? 'w-[clamp(28px,11dvh,38px)] h-[clamp(28px,11dvh,38px)]'
+                : isTouchMode
+                  ? 'w-10 h-10'
+                  : 'w-8 h-8 sm:w-9 sm:h-9'
             }`}
             aria-label={paused ? 'Tiếp tục' : 'Tạm dừng'}
             title={paused ? 'Tiếp tục [P]' : 'Tạm dừng [P]'}
@@ -4206,32 +4255,44 @@ export function BattleArena({
 
         {/* Active Buffs / Debuffs right below top-right */}
         {(hud.buffs.length > 0 || hud.priestCount > 0) && (
-          <div className="absolute top-12 sm:top-14 right-2.5 sm:right-3.5 z-10 flex flex-col items-end gap-1 pointer-events-none">
+          <div
+            className={`absolute z-10 flex flex-col items-end gap-0.5 pointer-events-none ${
+              isTouchLandscape
+                ? 'top-[clamp(36px,14dvh,48px)] right-2'
+                : 'top-12 sm:top-14 right-2.5 sm:right-3.5 gap-1'
+            }`}
+          >
             {hud.buffs.map((b) => (
               <div
                 key={b.type}
-                className={`font-display text-xs sm:text-base font-black uppercase tracking-wide ${
-                  b.isNegative ? 'text-rose-400' : 'text-emerald-300'
-                }`}
+                className={`font-display font-black uppercase tracking-wide ${
+                  isTouchLandscape ? 'text-[clamp(10px,3.8dvh,14px)] leading-tight' : 'text-xs sm:text-base'
+                } ${b.isNegative ? 'text-rose-400' : 'text-emerald-300'}`}
                 style={{ textShadow: '0 2px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000' }}
               >
                 {b.label} ({b.remaining.toFixed(1)}s)
               </div>
             ))}
             {hud.priestCount > 0 && (
-              <div className="flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-950/80 border border-emerald-400/70 text-[10px] sm:text-xs font-bold text-emerald-200">
-                <img src={GAME_ASSETS.iconInfoBang} alt="!" className="w-3.5 h-3.5 object-contain" />
+              <div className="flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-950/80 border border-emerald-400/70 text-[10px] font-bold text-emerald-200">
+                <img src={GAME_ASSETS.iconInfoBang} alt="!" className="w-3 h-3 object-contain" />
                 <span>{hud.priestCount} Thầy Tu hồi máu</span>
               </div>
             )}
           </div>
         )}
 
-        {/* Brief Stage / Surge Banner */}
+        {/* Brief Stage / Surge Banner (tucked beneath top-center kill counter on landscape mobile) */}
         {hud.bannerText && (
-          <div className="absolute top-2.5 sm:top-4 left-1/2 -translate-x-1/2 pointer-events-none z-10 max-w-[60%]">
+          <div
+            className={`absolute left-1/2 -translate-x-1/2 pointer-events-none z-10 max-w-[60%] ${
+              isTouchLandscape ? 'top-[clamp(24px,9.2dvh,36px)]' : 'top-2.5 sm:top-4'
+            }`}
+          >
             <div
-              className={`px-3 py-1 rounded-full border text-[10px] sm:text-xs font-display tracking-wide font-extrabold shadow-lg truncate ${
+              className={`px-2.5 py-0.5 rounded-full border font-display tracking-wide font-extrabold shadow-lg truncate ${
+                isTouchLandscape ? 'text-[clamp(9px,3.3dvh,12px)]' : 'text-[10px] sm:text-xs py-1 px-3'
+              } ${
                 hud.bannerTone === 'danger'
                   ? 'bg-rose-950/90 border-rose-400 text-rose-200'
                   : 'bg-black/65 border-amber-400/75 text-amber-300'
@@ -4242,14 +4303,16 @@ export function BattleArena({
           </div>
         )}
 
-        {/* Bottom-Center Kill Counter (lifts cleanly above compact skill bar on desktop) */}
+        {/* Kill Counter: top-center on landscape mobile (never covered by controls), bottom-center otherwise */}
         <div
           className={`absolute left-1/2 -translate-x-1/2 z-10 flex items-center gap-1 pointer-events-none ${
-            isTouchMode ? (isTouchPortrait ? 'bottom-1.5' : 'bottom-2.5') : 'bottom-20'
+            isTouchLandscape ? 'top-1.5' : isTouchPortrait ? 'bottom-1.5' : 'bottom-20'
           }`}
         >
           <span
-            className="font-display text-base sm:text-2xl font-black text-white tracking-wide tabular-nums"
+            className={`font-display font-black text-white tracking-wide tabular-nums leading-none ${
+              isTouchLandscape ? 'text-[clamp(12px,5.2dvh,20px)]' : 'text-base sm:text-2xl'
+            }`}
             style={{
               textShadow:
                 '0 2px 0 #000, -1.5px -1.5px 0 #000, 1.5px -1.5px 0 #000, -1.5px 1.5px 0 #000, 1.5px 1.5px 0 #000',
@@ -4258,25 +4321,6 @@ export function BattleArena({
             {mode === 'ENDLESS' ? `WAVE ${hud.endlessWave} · ${hud.kills}` : `${hud.kills} / ${hud.totalEnemies}`}
           </span>
         </div>
-
-        {/* Landscape Touch Overlay Controls (only on touch devices in landscape) */}
-        {isTouchMode && !isTouchPortrait && (
-          <>
-            <div className="absolute bottom-3 left-3 sm:bottom-4 sm:left-4 z-10">
-              {renderJoystick('w-28 h-28 sm:w-32 sm:h-32 md:w-36 md:h-36', 'w-12 h-12 sm:w-14 sm:h-14 md:w-16 md:h-16')}
-            </div>
-
-            <div className="absolute bottom-3 right-3 sm:bottom-4 sm:right-4 z-10 flex flex-col items-end gap-1.5 sm:gap-2">
-              {activeSwapBadge}
-              <div className="flex items-end gap-2 sm:gap-3">
-                {renderSkill2Btn('w-12 h-12 sm:w-14 sm:h-14 md:w-[60px] md:h-[60px]', 'w-6 h-6 sm:w-7 sm:h-7 md:w-8 md:h-8')}
-                {renderSkill1Btn('w-13 h-13 sm:w-16 sm:h-16 md:w-[68px] md:h-[68px]', 'w-6 h-6 sm:w-8 sm:h-8 md:w-9 md:h-9')}
-                {renderDodgeBtn('w-12 h-12 sm:w-14 sm:h-14 md:w-16 md:h-16', 'w-6 h-6 sm:w-7 sm:h-7 md:w-8 md:h-8')}
-                {renderAttackBtn('w-16 h-16 sm:w-20 sm:h-20 md:w-24 md:h-24')}
-              </div>
-            </div>
-          </>
-        )}
 
         {/* Desktop Compact Skill & Keybind Bar (hides joystick and big touch buttons) */}
         {!isTouchMode && (
@@ -4410,12 +4454,12 @@ export function BattleArena({
           </div>
         )}
 
-        {/* Pause Overlay (inside arena frame when landscape/desktop, fixed fullscreen in portrait) */}
+        {/* Pause Overlay (fixed fullscreen on touch devices so it covers edge controls too) */}
         {paused && (
           <div
             className={`${
-              isTouchPortrait ? 'fixed' : 'absolute'
-            } inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 z-30`}
+              isTouchMode ? 'fixed' : 'absolute'
+            } inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 z-40`}
           >
             <div className="relative w-full max-w-[340px] aspect-[320/240] select-none">
               <img
@@ -4469,6 +4513,55 @@ export function BattleArena({
           </div>
         )}
       </div>
+
+      {/* Landscape Touch Edge Controls (outside 16:9 canvas so hands use side margins and scale by viewport height) */}
+      {isTouchLandscape && (
+        <div className="pointer-events-none absolute inset-0 z-20">
+          <div
+            className="pointer-events-auto absolute opacity-70 active:opacity-95 transition-opacity duration-100"
+            style={{
+              left: 'max(10px, env(safe-area-inset-left, 0px))',
+              bottom: 'max(8px, env(safe-area-inset-bottom, 0px))',
+            }}
+          >
+            {renderJoystick(
+              'w-[clamp(74px,32dvh,124px)] h-[clamp(74px,32dvh,124px)]',
+              'w-[46%] h-[46%]'
+            )}
+          </div>
+
+          <div
+            className="pointer-events-auto absolute flex flex-col items-end gap-[clamp(6px,2dvh,10px)]"
+            style={{
+              right: 'max(10px, env(safe-area-inset-right, 0px))',
+              bottom: 'max(8px, env(safe-area-inset-bottom, 0px))',
+            }}
+          >
+            {activeSwapBadge}
+            {(skill1Def || skill2Def) && (
+              <div className="flex items-center gap-[clamp(6px,2dvh,10px)] pr-1">
+                {renderSkill2Btn(
+                  'w-[clamp(42px,16.5dvh,56px)] h-[clamp(42px,16.5dvh,56px)] opacity-75 active:opacity-100 transition-opacity',
+                  'w-[54%] h-[54%]'
+                )}
+                {renderSkill1Btn(
+                  'w-[clamp(42px,17.5dvh,60px)] h-[clamp(42px,17.5dvh,60px)] opacity-75 active:opacity-100 transition-opacity',
+                  'w-[54%] h-[54%]'
+                )}
+              </div>
+            )}
+            <div className="flex items-end gap-[clamp(6px,2dvh,10px)]">
+              {renderDodgeBtn(
+                'w-[clamp(42px,17dvh,58px)] h-[clamp(42px,17dvh,58px)] opacity-75 active:opacity-100 transition-opacity',
+                'w-[52%] h-[52%]'
+              )}
+              {renderAttackBtn(
+                'w-[clamp(56px,24dvh,86px)] h-[clamp(56px,24dvh,86px)] opacity-80 active:opacity-100 transition-opacity'
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Dedicated Portrait Touch Thumb-Deck (separate from the 16:9 arena so hands never cover gameplay) */}
       {isTouchPortrait && (

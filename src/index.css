@@ -12,8 +12,8 @@
     font-family: var(--font-sans);
     background-color: #121418;
     color: #f1f5f9;
-    overflow-x: hidden;
-    overscroll-behavior: none;
+    overflow-x: clip;
+    overscroll-behavior-x: none;
     -webkit-tap-highlight-color: transparent;
   }
 

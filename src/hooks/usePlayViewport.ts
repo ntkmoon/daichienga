@@ -39,6 +39,40 @@ function detectCanFullscreen(): boolean {
   return enabled && hasFn;
 }
 
+export function isTouchLikeDevice(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (window.matchMedia?.('(pointer: coarse)').matches) return true;
+  if (
+    window.matchMedia?.('(any-pointer: coarse)').matches &&
+    !window.matchMedia?.('(pointer: fine)').matches
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function requestAppFullscreen(): void {
+  if (typeof document === 'undefined' || getFullscreenElement()) return;
+  if (!detectCanFullscreen()) return;
+  const root = document.documentElement as HTMLElementWithWebkit;
+  try {
+    const res = root.requestFullscreen
+      ? root.requestFullscreen({ navigationUI: 'hide' } as FullscreenOptions)
+      : root.webkitRequestFullscreen?.();
+    if (res && typeof res.catch === 'function') res.catch(() => {});
+  } catch {
+    // Fallback without options object for older mobile browsers
+    try {
+      const res = root.requestFullscreen
+        ? root.requestFullscreen()
+        : root.webkitRequestFullscreen?.();
+      if (res && typeof res.catch === 'function') res.catch(() => {});
+    } catch {
+      // Ignore fullscreen rejections gracefully
+    }
+  }
+}
+
 export interface PlayViewportState {
   isTouchMode: boolean;
   isPortrait: boolean;
