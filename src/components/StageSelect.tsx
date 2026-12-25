@@ -1,6 +1,6 @@
-import { useState } from 'react';
-import { ArrowLeft, Check, Infinity as InfinityIcon } from 'lucide-react';
-import { ENEMY_LABELS, GAME_ASSETS, getStageConfig, MAX_STAGE } from '../game/constants';
+import { useEffect, useState } from 'react';
+import { ArrowLeft, Check, Infinity as InfinityIcon, X } from 'lucide-react';
+import { GAME_ASSETS, MAX_STAGE } from '../game/constants';
 import { sound } from '../game/sound';
 import { PlayerSaveData } from '../game/types';
 import { SpriteNumber } from './SpriteDigits';
@@ -34,6 +34,18 @@ export function StageSelect({ saveData, onStartStage, onStartEndless, onBack }: 
   );
   const [page, setPage] = useState(initialPage);
   const [selectedStage, setSelectedStage] = useState(saveData.highestUnlockedStage);
+  const [popupStage, setPopupStage] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (popupStage === null) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPopupStage(null);
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [popupStage]);
 
   const activeLvTab = Math.min(5, Math.floor((page * 6) / TOTAL_PAGES));
   const frameImg = LV_FRAME_IMAGES[activeLvTab] || LV_FRAME_IMAGES[0];
@@ -44,9 +56,7 @@ export function StageSelect({ saveData, onStartStage, onStartEndless, onBack }: 
     return s <= MAX_STAGE ? s : null;
   });
 
-  const stageCfg = getStageConfig(selectedStage);
-  const isSelectedUnlocked = selectedStage <= saveData.highestUnlockedStage;
-  const isSelectedCleared = saveData.clearedStages.includes(selectedStage);
+  const isPopupUnlocked = popupStage !== null && popupStage <= saveData.highestUnlockedStage;
 
   return (
     <div className="min-h-screen bg-[#0d1016] text-slate-100 flex flex-col items-center justify-center p-3 sm:p-6 relative overflow-hidden">
@@ -83,11 +93,9 @@ export function StageSelect({ saveData, onStartStage, onStartEndless, onBack }: 
           </button>
         </div>
 
-        {/* Main Split: Authentic Lv.1-6 Grid Frame + Stage Briefing */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-          {/* Authentic Stage Select Frame (bg_9..bg_14) */}
-          <div className="lg:col-span-7 flex justify-center">
-            <div className="relative w-full max-w-[540px] aspect-[480/396] select-none">
+        {/* Centered & Enlarged Stage Select Frame (bg_9..bg_14) */}
+        <div className="flex justify-center pt-1">
+          <div className="relative w-full max-w-[660px] aspect-[480/396] select-none">
               <img
                 src={frameImg}
                 alt={`Bảng chọn màn Lv.${activeLvTab + 1}`}
@@ -126,8 +134,8 @@ export function StageSelect({ saveData, onStartStage, onStartEndless, onBack }: 
                       onClick={() => {
                         sound.dodge();
                         setSelectedStage(sNum);
+                        setPopupStage(sNum);
                       }}
-                      onDoubleClick={() => unlocked && onStartStage(sNum)}
                       className={`relative rounded-lg flex flex-col items-center justify-center transition-transform cursor-pointer ${
                         isSel
                           ? 'bg-sky-400/15 scale-[1.03]'
@@ -225,88 +233,55 @@ export function StageSelect({ saveData, onStartStage, onStartEndless, onBack }: 
                   className="w-7 h-7 object-contain pointer-events-none"
                 />
               </button>
-            </div>
           </div>
+        </div>
+      </div>
 
-          {/* Right Stage Info & Battle Launch */}
-          <div className="lg:col-span-5 relative rounded-2xl overflow-hidden border-2 border-sky-400/50 bg-[#0d1c33]/95 p-6 space-y-5 shadow-2xl">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <div className="text-xs font-bold text-sky-300 flex items-center gap-1.5">
-                  <span>Trang</span>
-                  <SpriteNumber value={`${page + 1}/${TOTAL_PAGES}`} variant="bigWhite" digitHeightClass="h-3" />
-                  <span>· {stageCfg.chapter.name}</span>
-                </div>
-                <h2 className="flex items-center gap-2 mt-1.5">
-                  <img src={GAME_ASSETS.labelStage} alt="STAGE" className="h-7 w-auto object-contain" />
-                  <SpriteNumber value={selectedStage} variant="outlined" digitHeightClass="h-7" />
-                  {stageCfg.isBossStage && (
-                    <span className="inline-flex items-center gap-1 font-display text-xl font-bold text-rose-400 ml-1">
-                      <img src={GAME_ASSETS.iconBossHelmet} alt="Boss" className="h-6 w-auto object-contain" />
-                      BOSS
-                    </span>
-                  )}
-                </h2>
-              </div>
-              {isSelectedCleared && (
-                <span className="text-xs font-bold text-emerald-400">Đã vượt qua</span>
-              )}
-            </div>
+      {/* Compact centered Stage Launch Popup */}
+      {popupStage !== null && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-[2px] p-4"
+          onClick={() => setPopupStage(null)}
+        >
+          <div
+            className="relative w-full max-w-xs rounded-2xl border-2 border-sky-400/60 bg-[#0d1c33]/95 px-6 py-7 shadow-2xl flex flex-col items-center gap-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              onClick={() => setPopupStage(null)}
+              className="absolute top-3 right-3 p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors cursor-pointer"
+              aria-label="Đóng"
+            >
+              <X className="w-5 h-5" />
+            </button>
 
-            <div className="grid grid-cols-3 gap-3 py-3 border-y border-sky-900/70 text-center">
-              <div>
-                <div className="text-xs text-slate-400">Số địch</div>
-                <div className="font-mono-num font-bold text-lg text-white mt-0.5">
-                  {stageCfg.totalEnemies}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-slate-400">Độ khó</div>
-                <div className="font-mono-num font-bold text-lg text-rose-400 mt-0.5">
-                  x{stageCfg.enemyHpScale.toFixed(1)}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-slate-400">Thưởng</div>
-                <div className="font-mono-num font-bold text-lg text-amber-400 mt-0.5">
-                  +{stageCfg.goldRewardBase}G
-                </div>
-              </div>
-            </div>
-
-            <div className="space-y-2 text-xs text-slate-300 leading-relaxed">
-              <div className="font-bold text-sky-300">Kẻ địch trong màn:</div>
-              <div>
-                {stageCfg.availableTypes.map((t) => ENEMY_LABELS[t]).join(' · ')}
-                {stageCfg.isBossStage ? ` · ${ENEMY_LABELS.boss}` : ''}
-              </div>
-              <p className="text-slate-400 pt-1">
-                Ở 2/3 màn sẽ xuất hiện đợt gà tinh anh mạnh hơn. Nếu thấy khó, hãy vào Đấu Trường Vô Tận cày vàng nâng cấp!
-              </p>
-            </div>
+            <h2 className="font-display text-3xl font-bold text-white tracking-wide">
+              Màn {popupStage}
+            </h2>
 
             <button
-              onClick={() => isSelectedUnlocked && onStartStage(selectedStage)}
-              disabled={!isSelectedUnlocked}
-              className="w-full py-3.5 px-4 rounded-xl bg-gradient-to-b from-lime-500 to-green-700 hover:from-lime-400 hover:to-green-600 disabled:from-slate-800 disabled:to-slate-900 disabled:text-slate-500 border-2 border-lime-300/60 disabled:border-slate-700 text-slate-950 font-display text-xl font-bold tracking-wide transition-all flex items-center justify-center gap-2.5 shadow-lg cursor-pointer disabled:cursor-not-allowed"
+              onClick={() => {
+                if (!isPopupUnlocked) return;
+                setPopupStage(null);
+                onStartStage(popupStage);
+              }}
+              disabled={!isPopupUnlocked}
+              className="w-full py-3.5 px-5 rounded-xl bg-gradient-to-b from-lime-500 to-green-700 hover:from-lime-400 hover:to-green-600 disabled:from-slate-800 disabled:to-slate-900 disabled:text-slate-500 border-2 border-lime-300/70 disabled:border-slate-700 text-slate-950 font-display text-2xl font-bold tracking-wider transition-all flex items-center justify-center gap-2.5 shadow-lg cursor-pointer disabled:cursor-not-allowed"
             >
-              {isSelectedUnlocked ? (
+              {isPopupUnlocked ? (
                 <>
-                  <img src={GAME_ASSETS.iconWarriorCrest} alt="" className="w-6 h-6 object-contain rounded" />
-                  <img src={GAME_ASSETS.labelPlay} alt="PLAY" className="h-5 w-auto object-contain" />
-                  <span>· MÀN</span>
-                  <SpriteNumber value={selectedStage} variant="bigWhite" digitHeightClass="h-4" />
+                  <img src={GAME_ASSETS.labelPlay} alt="PLAY" className="h-6 w-auto object-contain" />
                 </>
               ) : (
                 <>
-                  <img src={GAME_ASSETS.iconLockWinged} alt="" className="w-6 h-6 object-contain" />
-                  <span>CẦN VƯỢT MÀN {selectedStage - 1}</span>
+                  <img src={GAME_ASSETS.iconLockWinged} alt="" className="w-5 h-5 object-contain" />
+                  <span className="text-base">Cần vượt Màn {popupStage - 1}</span>
                 </>
               )}
             </button>
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

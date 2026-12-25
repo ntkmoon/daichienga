@@ -160,14 +160,15 @@ export const WEAPON_RARITY_SCALING: Record<
   { costMult: number; atkMult: number; critMult: number; reachMult: number; kbMult: number; speedBonusAdd: number }
 > = {
   common: { costMult: 1.0, atkMult: 1.0, critMult: 1.0, reachMult: 1.0, kbMult: 1.0, speedBonusAdd: 0 },
-  rare: { costMult: 3.0, atkMult: 2.4, critMult: 1.45, reachMult: 1.18, kbMult: 1.1, speedBonusAdd: 4 },
-  epic: { costMult: 13.0, atkMult: 8.8, critMult: 2.1, reachMult: 1.34, kbMult: 1.2, speedBonusAdd: 9 },
-  legendary: { costMult: 42.0, atkMult: 27.0, critMult: 2.6, reachMult: 1.48, kbMult: 1.32, speedBonusAdd: 16 },
+  rare: { costMult: 6.0, atkMult: 2.4, critMult: 1.45, reachMult: 1.18, kbMult: 1.1, speedBonusAdd: 4 },
+  epic: { costMult: 42.0, atkMult: 8.8, critMult: 2.1, reachMult: 1.34, kbMult: 1.2, speedBonusAdd: 9 },
+  legendary: { costMult: 170.0, atkMult: 27.0, critMult: 2.6, reachMult: 1.48, kbMult: 1.32, speedBonusAdd: 16 },
 };
 
 function roundPrice(raw: number): number {
   if (raw <= 0) return 0;
-  if (raw >= 100000) return Math.round(raw / 500) * 500;
+  if (raw >= 1000000) return Math.round(raw / 5000) * 5000;
+  if (raw >= 100000) return Math.round(raw / 1000) * 1000;
   if (raw >= 10000) return Math.round(raw / 100) * 100;
   if (raw >= 1000) return Math.round(raw / 50) * 50;
   return Math.round(raw / 10) * 10;
