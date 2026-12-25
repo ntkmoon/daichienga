@@ -27,7 +27,7 @@ export function ResultModal({
   };
 
   return (
-    <div className="min-h-screen bg-[#0c1017] flex flex-col items-center justify-center p-4 relative overflow-hidden">
+    <div className="min-h-dvh bg-[#0c1017] flex flex-col items-center justify-center p-4 p-safe relative overflow-x-hidden">
       <img
         src={GAME_ASSETS.groundForest}
         alt=""

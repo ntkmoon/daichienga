@@ -288,7 +288,7 @@ export default function App() {
     if (coopResult && coopRoom) {
       const isHost = coopClient.isHost();
       return (
-        <div className="min-h-screen bg-[#0c1017] text-slate-100 flex items-center justify-center p-4">
+        <div className="min-h-dvh bg-[#0c1017] text-slate-100 flex items-center justify-center p-4 p-safe">
           <div className="w-full max-w-lg bg-[#0f172a] border-2 border-slate-700 rounded-2xl p-5 sm:p-6 shadow-2xl space-y-4">
             <div className="text-center space-y-1">
               <div className={`font-display text-2xl sm:text-3xl font-black ${coopResult.victory ? 'text-lime-400' : 'text-rose-400'}`}>
@@ -337,7 +337,7 @@ export default function App() {
                   setCoopResult(null);
                   setScreen('COOP_LOBBY');
                 }}
-                className="flex-1 py-2.5 px-4 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-display text-sm font-black cursor-pointer"
+                className="flex-1 min-h-[44px] py-2.5 px-4 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-display text-sm font-black cursor-pointer whitespace-nowrap"
               >
                 VỀ PHÒNG CHỜ CO-OP
               </button>
@@ -348,7 +348,7 @@ export default function App() {
                   setCoopResult(null);
                   setScreen('UPGRADES');
                 }}
-                className="py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-bold text-sm cursor-pointer"
+                className="min-h-[44px] py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-bold text-sm cursor-pointer whitespace-nowrap"
               >
                 Rời phòng
               </button>
@@ -447,9 +447,16 @@ export default function App() {
 
   // Authentic Title Screen matching the trailer (bg_18 + top bg_20 banner + PLAY + orange Gear + Defense badge)
   return (
-    <div className="h-dvh overflow-hidden bg-[#07090d] text-slate-100 flex flex-col items-center justify-center p-2 sm:p-3 gap-2 select-none">
-      {/* Main 3:2 Arcade Title Frame matching video 0:02–0:06 */}
-      <div className="relative w-full max-w-[min(960px,calc((100dvh-84px)*1.5))] aspect-[480/320] rounded-2xl overflow-hidden shadow-[0_24px_70px_rgba(0,0,0,0.85)] border-2 border-black bg-[#0a0d12]">
+    <div className="h-dvh w-screen overflow-hidden bg-black text-slate-100 flex flex-col items-center justify-center p-safe select-none">
+      {/* Main 3:2 Arcade Title Frame shrinks cleanly to leave space for bottom progress strip */}
+      <div className="flex-1 min-h-0 w-full flex items-center justify-center overflow-hidden">
+        <div
+          className="relative aspect-[480/320] max-w-full max-h-full overflow-hidden bg-[#0a0d12]"
+          style={{
+            width:
+              'min(calc(100vw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)), calc((100dvh - 54px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) * 1.5))',
+          }}
+        >
         <img
           src={GAME_ASSETS.titleHeroBg}
           alt="Chicken Revolution: Warrior Hero"
@@ -526,26 +533,26 @@ export default function App() {
           />
         </button>
       </div>
+      </div>
 
-      {/* Subtle compact progress summary underneath the arcade screen */}
-      <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-xs font-mono-num text-slate-400">
+      {/* Compact progress summary + Co-op button always visible underneath the arcade screen */}
+      <div className="shrink-0 w-full px-3 py-1.5 sm:py-2 bg-[#090c12]/95 border-t border-white/10 flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-[11px] sm:text-xs font-mono-num text-slate-400">
         <GoldBadge amount={saveData.gold} size="sm" />
-        <span aria-hidden="true">·</span>
+        <span aria-hidden="true" className="hidden sm:inline">·</span>
         <span className="inline-flex items-center gap-1.5">
           <span>STAGE</span>
           <SpriteNumber value={`${saveData.highestUnlockedStage}/128`} variant="bigWhite" digitHeightClass="h-3" />
         </span>
-        <span aria-hidden="true">·</span>
+        <span aria-hidden="true" className="hidden sm:inline">·</span>
         <span className="inline-flex items-center gap-1.5">
-          <span>BEST COMBO</span>
+          <span>COMBO</span>
           <SpriteNumber value={saveData.bestCombo} variant="cyan" digitHeightClass="h-3" />
         </span>
-        <span aria-hidden="true">·</span>
-        <span className="inline-flex items-center gap-1.5">
+        <span aria-hidden="true" className="hidden md:inline">·</span>
+        <span className="hidden md:inline-flex items-center gap-1.5">
           <span>ARENA</span>
           <SpriteNumber value={saveData.endlessBestKills} variant="bigWhite" digitHeightClass="h-3" />
         </span>
-        <span aria-hidden="true">·</span>
         <button
           onClick={() => {
             sound.dodge();
@@ -553,9 +560,9 @@ export default function App() {
             setCoopResult(null);
             setScreen('COOP_LOBBY');
           }}
-          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-950/85 hover:bg-emerald-900 border border-emerald-400/60 text-emerald-200 font-bold transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-[32px] px-3 py-1 rounded-full bg-emerald-950/85 hover:bg-emerald-900 border border-emerald-400/60 text-emerald-200 font-bold transition-colors cursor-pointer whitespace-nowrap"
         >
-          <Users className="w-3.5 h-3.5" />
+          <Users className="w-3.5 h-3.5 shrink-0" />
           CO-OP 2–4 NGƯỜI
         </button>
       </div>

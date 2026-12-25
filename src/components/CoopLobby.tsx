@@ -175,7 +175,7 @@ export function CoopLobby({
   };
 
   return (
-    <div className="min-h-screen bg-[#0c1017] text-slate-100 flex flex-col items-center justify-center p-3 sm:p-6 relative overflow-hidden">
+    <div className="min-h-dvh bg-[#0c1017] text-slate-100 flex flex-col items-center justify-center p-3 sm:p-6 p-safe relative overflow-x-hidden">
       <img
         src={GAME_ASSETS.groundForest}
         alt=""
@@ -188,7 +188,7 @@ export function CoopLobby({
           <div className="flex items-center gap-3">
             <button
               onClick={handleBack}
-              className="p-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-600/70 text-slate-200 cursor-pointer"
+              className="min-w-[42px] min-h-[42px] p-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-600/70 text-slate-200 flex items-center justify-center cursor-pointer"
               aria-label="Quay lại"
             >
               <ArrowLeft className="w-4 h-4" />

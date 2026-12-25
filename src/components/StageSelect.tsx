@@ -59,7 +59,7 @@ export function StageSelect({ saveData, onStartStage, onStartEndless, onBack }: 
   const isPopupUnlocked = popupStage !== null && popupStage <= saveData.highestUnlockedStage;
 
   return (
-    <div className="min-h-screen bg-[#0d1016] text-slate-100 flex flex-col items-center justify-center p-3 sm:p-6 relative overflow-hidden">
+    <div className="min-h-dvh bg-[#0d1016] text-slate-100 flex flex-col items-center justify-center p-3 sm:p-6 p-safe relative overflow-x-hidden">
       {/* Ambient game backdrop */}
       <img
         src={GAME_ASSETS.groundForest}
@@ -67,28 +67,28 @@ export function StageSelect({ saveData, onStartStage, onStartEndless, onBack }: 
         className="absolute inset-0 w-full h-full object-cover opacity-20 blur-[2px] pointer-events-none"
       />
 
-      <div className="relative z-10 w-full max-w-5xl space-y-4">
+      <div className="relative z-10 w-full max-w-5xl space-y-3 sm:space-y-4">
         {/* Top bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
           <button
             onClick={onBack}
-            className="px-3.5 py-2 rounded-lg bg-[#181e29] hover:bg-[#222b3a] border border-slate-700 text-xs font-bold text-slate-200 flex items-center gap-1.5 transition-colors"
+            className="min-h-[42px] px-3.5 py-2 rounded-lg bg-[#181e29] hover:bg-[#222b3a] border border-slate-700 text-xs font-bold text-slate-200 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
           >
-            <ArrowLeft className="w-4 h-4" />
+            <ArrowLeft className="w-4 h-4 shrink-0" />
             Quay Lại
           </button>
 
-          <div className="text-center">
-            <h1 className="font-display text-2xl font-bold text-amber-400 tracking-wide">
+          <div className="text-center order-first w-full sm:order-none sm:w-auto">
+            <h1 className="font-display text-xl sm:text-2xl font-bold text-amber-400 tracking-wide">
               CHỌN MÀN GIẢI ĐẤU (1–128)
             </h1>
           </div>
 
           <button
             onClick={onStartEndless}
-            className="px-4 py-2 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/60 text-xs font-bold text-sky-200 flex items-center gap-1.5 transition-colors"
+            className="min-h-[42px] px-3.5 sm:px-4 py-2 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/60 text-xs font-bold text-sky-200 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
           >
-            <InfinityIcon className="w-4 h-4" />
+            <InfinityIcon className="w-4 h-4 shrink-0" />
             Đấu Trường Vô Tận
           </button>
         </div>

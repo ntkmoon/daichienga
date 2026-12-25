@@ -101,7 +101,7 @@ export function ArmoryScreen({
   const previewHelmRarity = WEAPON_RARITY_META[previewHelmet.rarity];
 
   return (
-    <div className="min-h-screen bg-[#0c111a] text-slate-100 p-4 sm:p-6 relative overflow-hidden">
+    <div className="min-h-dvh bg-[#0c111a] text-slate-100 p-3 sm:p-6 p-safe relative overflow-x-hidden">
       <img
         src={GAME_ASSETS.groundFortress}
         alt=""
@@ -110,13 +110,13 @@ export function ArmoryScreen({
 
       <div className="relative z-10 max-w-6xl mx-auto space-y-5">
         {/* Top bar */}
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4 border-b border-slate-800 pb-4">
           <div className="flex items-center gap-3">
             <button
               onClick={onBack}
-              className="px-3.5 py-2 rounded-lg bg-[#181e29] hover:bg-[#222b3a] border border-slate-700 text-xs font-bold text-slate-200 flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="min-h-[42px] px-3.5 py-2 rounded-lg bg-[#181e29] hover:bg-[#222b3a] border border-slate-700 text-xs font-bold text-slate-200 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
             >
-              <ArrowLeft className="w-4 h-4" />
+              <ArrowLeft className="w-4 h-4 shrink-0" />
               Quay Lại
             </button>
             <div>

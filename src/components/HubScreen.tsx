@@ -50,14 +50,16 @@ export function HubScreen({
   };
 
   return (
-    <div className="h-dvh overflow-hidden bg-[#0c1017] text-slate-100 flex flex-col items-center justify-center p-2 sm:p-3 relative">
+    <div className="h-dvh overflow-hidden bg-[#0c1017] text-slate-100 flex flex-col items-center justify-center p-2 sm:p-3 p-safe relative">
       <img
         src={GAME_ASSETS.groundForest}
         alt=""
         className="absolute inset-0 w-full h-full object-cover opacity-20 blur-[2px] pointer-events-none"
       />
 
-      <div className="relative z-10 w-full max-w-[min(960px,calc((100dvh-24px)*1.5))]">
+      <div
+        className="relative z-10 w-full max-w-[min(1040px,calc(100vw-env(safe-area-inset-left,0px)-env(safe-area-inset-right,0px)-16px),calc((100dvh-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px)-24px)*1.5))]"
+      >
         {/* Authentic STAGE / UPGRADE STATUS Frame (bg_3_0d26f08c.png) matching video 0:07 */}
         <div className="relative w-full aspect-[480/320] select-none shadow-[0_24px_70px_rgba(0,0,0,0.85)] rounded-2xl overflow-hidden border-2 border-black">
           <img

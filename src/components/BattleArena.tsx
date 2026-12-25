@@ -6,10 +6,13 @@ import {
 } from 'react';
 import {
   Gamepad2,
+  Maximize2,
+  Minimize2,
   Play,
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { usePlayViewport } from '../hooks/usePlayViewport';
 import {
   ARENA_MAX_X,
   ARENA_MIN_X,
@@ -169,6 +172,8 @@ export function BattleArena({
   const [gamepadConnected, setGamepadConnected] = useState<boolean>(() => hasConnectedGamepad());
   const gamepadConnectedRef = useRef(gamepadConnected);
   gamepadConnectedRef.current = gamepadConnected;
+  const { isTouchMode, isPortrait, isFullscreen, canFullscreen, toggleFullscreen } = usePlayViewport();
+  const isTouchPortrait = isTouchMode && isPortrait;
 
   const stats = computePlayerStats(saveData);
   const stageCfg = getStageConfig(stage);
@@ -244,7 +249,7 @@ export function BattleArena({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const dpr = Math.max(2, Math.min(3, window.devicePixelRatio || 1));
     canvas.width = CANVAS_WIDTH * dpr;
     canvas.height = CANVAS_HEIGHT * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -3808,18 +3813,260 @@ export function BattleArena({
     }
   };
 
+  // Trigger combat actions immediately on pointerdown for zero-latency multi-touch
+  const makeActionPointerDown = (fn: () => void) => (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    fn();
+  };
+
+  // Prevent browser long-press menus / accidental selections during touch combat
+  const blockContextMenu = (e: React.MouseEvent | React.TouchEvent) => {
+    e.preventDefault();
+  };
+
+  const renderJoystick = (sizeClass: string, knobSizeClass: string) => (
+    <div
+      ref={joyPadRef}
+      onContextMenu={blockContextMenu}
+      onPointerDown={(e) => {
+        if (joyActivePointerRef.current !== null && joyActivePointerRef.current !== e.pointerId) return;
+        e.preventDefault();
+        joyActivePointerRef.current = e.pointerId;
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore capture errors on synthetic events
+        }
+        updateJoystick(e.clientX, e.clientY);
+      }}
+      onPointerMove={(e) => {
+        if (joyActivePointerRef.current !== e.pointerId) return;
+        updateJoystick(e.clientX, e.clientY);
+      }}
+      onPointerUp={(e) => {
+        if (joyActivePointerRef.current !== e.pointerId) return;
+        resetJoystick();
+      }}
+      onPointerCancel={(e) => {
+        if (joyActivePointerRef.current !== e.pointerId) return;
+        resetJoystick();
+      }}
+      onLostPointerCapture={resetJoystick}
+      className={`relative shrink-0 touch-none flex items-center justify-center cursor-pointer select-none ${sizeClass}`}
+      aria-label="Cần điều khiển di chuyển"
+    >
+      <img
+        src={GAME_ASSETS.btnPadBg}
+        alt=""
+        draggable={false}
+        className="absolute inset-0 w-full h-full object-contain opacity-65 pointer-events-none"
+      />
+      <img
+        ref={joyKnobRef}
+        src={GAME_ASSETS.btnRed}
+        alt=""
+        draggable={false}
+        className={`relative object-contain drop-shadow-[0_3px_4px_rgba(0,0,0,0.75)] pointer-events-none transition-transform duration-75 ${knobSizeClass}`}
+      />
+    </div>
+  );
+
+  const renderSkill2Btn = (btnClass: string, iconClass: string) =>
+    skill2Def ? (
+      <button
+        type="button"
+        onContextMenu={blockContextMenu}
+        onPointerDown={makeActionPointerDown(() => {
+          if (hud.skill2Cd <= 0) actionsRef.current?.skill2();
+        })}
+        disabled={hud.skill2Cd > 0}
+        className={`relative rounded-full flex items-center justify-center active:scale-90 transition-transform duration-75 disabled:opacity-60 cursor-pointer touch-none select-none ${btnClass}`}
+        aria-label={`${skill2Def.name} (E)`}
+        title={`${skill2Def.name} [E] — ${skill2Def.description}`}
+      >
+        {skill2Def.isSwap && hud.activeWeapon === skill2Def.swapTarget && (
+          <img
+            src={GAME_ASSETS.slotGlowSquare}
+            alt=""
+            draggable={false}
+            className="absolute -inset-1 w-[calc(100%+8px)] h-[calc(100%+8px)] object-fill pointer-events-none animate-pulse"
+          />
+        )}
+        <img
+          src={skill2Def.btnBgUrl}
+          alt={skill2Def.name}
+          draggable={false}
+          className="absolute inset-0 w-full h-full object-contain pointer-events-none"
+        />
+        <img
+          src={skill2Def.iconUrl}
+          alt=""
+          draggable={false}
+          className={`relative z-10 object-contain mix-blend-screen pointer-events-none ${iconClass}`}
+        />
+        {hud.skill2Cd > 0 && (
+          <span className="absolute inset-0.5 rounded-full bg-black/70 flex items-center justify-center z-20 font-mono-num text-[11px] sm:text-xs font-black text-sky-300">
+            {hud.skill2Cd.toFixed(0)}
+          </span>
+        )}
+        <span
+          className="absolute -bottom-0.5 right-0 z-20 text-[10px] font-black text-amber-200 leading-none pointer-events-none"
+          style={{ textShadow: '0 1px 0 #000, -1px 0 0 #000, 1px 0 0 #000, 0 -1px 0 #000' }}
+        >
+          E
+        </span>
+      </button>
+    ) : null;
+
+  const renderSkill1Btn = (btnClass: string, iconClass: string) =>
+    skill1Def ? (
+      <button
+        type="button"
+        onContextMenu={blockContextMenu}
+        onPointerDown={makeActionPointerDown(() => {
+          if (hud.skill1Cd <= 0) actionsRef.current?.skill1();
+        })}
+        disabled={hud.skill1Cd > 0}
+        className={`relative rounded-full flex items-center justify-center active:scale-90 transition-transform duration-75 disabled:opacity-60 cursor-pointer touch-none select-none ${btnClass}`}
+        aria-label={`${skill1Def.name} (Q)`}
+        title={`${skill1Def.name} [Q] — ${skill1Def.description}`}
+      >
+        {skill1Def.isSwap && hud.activeWeapon === skill1Def.swapTarget && (
+          <img
+            src={GAME_ASSETS.slotGlowSquare}
+            alt=""
+            draggable={false}
+            className="absolute -inset-1 w-[calc(100%+8px)] h-[calc(100%+8px)] object-fill pointer-events-none animate-pulse"
+          />
+        )}
+        <img
+          src={skill1Def.btnBgUrl}
+          alt={skill1Def.name}
+          draggable={false}
+          className="absolute inset-0 w-full h-full object-contain drop-shadow-[0_3px_4px_rgba(0,0,0,0.75)] pointer-events-none"
+        />
+        <img
+          src={skill1Def.iconUrl}
+          alt=""
+          draggable={false}
+          className={`relative z-10 object-contain mix-blend-screen pointer-events-none ${iconClass}`}
+        />
+        {hud.skill1Cd > 0 && (
+          <span className="absolute inset-1 rounded-full bg-black/70 flex items-center justify-center z-20 font-mono-num text-xs font-black text-amber-300">
+            {hud.skill1Cd.toFixed(1)}
+          </span>
+        )}
+        <span
+          className="absolute -bottom-0.5 right-0 z-20 text-[10px] font-black text-amber-200 leading-none pointer-events-none"
+          style={{ textShadow: '0 1px 0 #000, -1px 0 0 #000, 1px 0 0 #000, 0 -1px 0 #000' }}
+        >
+          Q
+        </span>
+      </button>
+    ) : null;
+
+  const renderDodgeBtn = (btnClass: string, iconClass: string) => (
+    <button
+      type="button"
+      onContextMenu={blockContextMenu}
+      onPointerDown={makeActionPointerDown(() => {
+        if (hud.dodgeCd <= 0) actionsRef.current?.dodge();
+      })}
+      disabled={hud.dodgeCd > 0}
+      className={`relative rounded-full flex items-center justify-center active:scale-90 transition-transform duration-75 disabled:opacity-55 cursor-pointer touch-none select-none ${btnClass}`}
+      aria-label="Né đòn (K)"
+      title="Né đòn [K / Shift]"
+    >
+      <img
+        src={GAME_ASSETS.btnCircleRed}
+        alt="Né"
+        draggable={false}
+        className="absolute inset-0 w-full h-full object-contain drop-shadow-[0_3px_4px_rgba(0,0,0,0.75)] pointer-events-none"
+      />
+      <img
+        src={GAME_ASSETS.iconDashSword}
+        alt=""
+        draggable={false}
+        className={`relative z-10 object-contain mix-blend-screen pointer-events-none ${iconClass}`}
+      />
+      {hud.dodgeCd > 0 && (
+        <span className="absolute inset-0.5 rounded-full bg-black/65 flex items-center justify-center z-20 font-mono-num text-[11px] font-black text-white">
+          {hud.dodgeCd.toFixed(1)}
+        </span>
+      )}
+    </button>
+  );
+
+  const renderAttackBtn = (btnClass: string) => (
+    <div className="relative shrink-0">
+      {mode === 'TOURNAMENT' && stage === 1 && hud.kills === 0 && hud.elapsedSec < 5 && (
+        <img
+          src={GAME_ASSETS.iconTapHint}
+          alt="TAP"
+          draggable={false}
+          className="absolute -top-7 left-1/2 -translate-x-1/2 h-6 sm:h-7 w-auto object-contain pointer-events-none animate-bounce z-30 drop-shadow"
+        />
+      )}
+      <button
+        type="button"
+        onContextMenu={blockContextMenu}
+        onPointerDown={makeActionPointerDown(() => actionsRef.current?.attack())}
+        className={`relative rounded-full flex items-center justify-center active:scale-90 transition-transform duration-75 cursor-pointer touch-none select-none ${btnClass}`}
+        aria-label="Đánh thường (J)"
+        title="Đánh thường [J / Space]"
+      >
+        <img
+          src={GAME_ASSETS.btnAttackYellow}
+          alt="Đánh"
+          draggable={false}
+          className="absolute inset-0 w-full h-full object-contain drop-shadow-[0_4px_6px_rgba(0,0,0,0.8)] pointer-events-none"
+        />
+      </button>
+    </div>
+  );
+
+  const activeSwapBadge =
+    hud.activeWeapon !== 'default' ? (
+      <div className="px-2.5 py-0.5 rounded-full bg-slate-950/85 border border-amber-400/75 text-[10px] font-extrabold text-amber-300 tracking-wide shadow whitespace-nowrap">
+        {WEAPON_SWAPS[hud.activeWeapon].shortName.toUpperCase()} · {hud.activeWeaponTimer.toFixed(1)}s
+      </div>
+    ) : null;
+
   return (
-    <div className="h-dvh overflow-hidden bg-[#07090d] text-slate-100 flex flex-col items-center justify-center p-1.5 sm:p-2 select-none">
-      {/* Main Full-Bleed Arcade Canvas Stage (HUD + controls float inside just like the video!) */}
-      <div className="relative w-full max-w-[min(1040px,calc((100dvh-20px)*1.7778))] aspect-video bg-black rounded-2xl border-2 border-black shadow-[0_24px_70px_rgba(0,0,0,0.88)] overflow-hidden">
+    <div
+      onContextMenu={isTouchMode ? blockContextMenu : undefined}
+      className={`h-dvh w-screen overflow-hidden text-slate-100 flex select-none relative ${
+        isTouchPortrait
+          ? 'bg-[#090c12] flex-col p-safe'
+          : isTouchMode
+            ? 'bg-black items-center justify-center p-safe'
+            : 'bg-black items-center justify-center p-0'
+      }`}
+    >
+      {/* Main Arcade Canvas Stage: full-width top in portrait, centered full-fit 16:9 in landscape/desktop */}
+      <div
+        className={`relative bg-black overflow-hidden ${
+          isTouchPortrait
+            ? 'w-full aspect-video shrink-0 border-b border-white/15'
+            : 'aspect-video max-w-full max-h-full'
+        }`}
+        style={
+          isTouchPortrait
+            ? undefined
+            : {
+                width:
+                  'min(calc(100vw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)), calc((100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) * 1.7778))',
+              }
+        }
+      >
         <canvas
           ref={canvasRef}
-          className="w-full h-full block"
+          className={`w-full h-full block ${isTouchMode ? 'touch-none' : ''}`}
         />
 
-        {/* Top-Left HUD Overlay: Authentic HP Bar + Blue Charge Strip + Gold Counter (video 0:19) */}
-        <div className="absolute top-2.5 left-3 sm:top-3.5 sm:left-4 z-10 flex flex-col items-start gap-1.5 pointer-events-none">
-          {/* Authentic HP Bar (inter_26 + inter_27) */}
+        {/* Top-Left HUD Overlay: HP Bar + Gold Counter + Co-op teammates */}
+        <div className="absolute top-2 left-2.5 sm:top-3 sm:left-3.5 z-10 flex flex-col items-start gap-1 sm:gap-1.5 pointer-events-none">
           <div className="relative w-36 sm:w-56 md:w-64 h-4 sm:h-6">
             <img
               src={GAME_ASSETS.hpBarBg}
@@ -3847,14 +4094,11 @@ export function BattleArena({
             </span>
           </div>
 
-          {/* Blue charge bar removed */}
-
-          {/* Gold Coin + Outlined Gold Count (directly below HP like video!) */}
           <div className="flex items-center gap-1.5 pl-0.5 pt-0.5">
             <img
               src={GAME_ASSETS.goldCoin}
               alt="G"
-              className="w-5 h-5 sm:w-7 sm:h-7 object-contain drop-shadow-[0_2px_2px_rgba(0,0,0,0.9)]"
+              className="w-4 h-4 sm:w-7 sm:h-7 object-contain drop-shadow-[0_2px_2px_rgba(0,0,0,0.9)]"
             />
             <span
               className="font-mono-num text-sm sm:text-lg font-black text-[#FACC15] leading-none"
@@ -3864,15 +4108,14 @@ export function BattleArena({
             </span>
           </div>
 
-          {/* Compact Co-op Teammates Mini HP Bars */}
           {hud.teammates.length > 0 && (
-            <div className="flex flex-col gap-1 pt-1 pl-0.5 pointer-events-none">
+            <div className="flex flex-col gap-1 pt-0.5 pl-0.5 pointer-events-none">
               {hud.teammates.map((tm) => {
                 const tPct = Math.max(0, Math.min(100, (tm.hp / Math.max(1, tm.maxHp)) * 100));
                 return (
                   <div
                     key={tm.id}
-                    className="flex items-center gap-1.5 px-1.5 py-0.5 rounded bg-black/55 border border-white/15 w-32 sm:w-40"
+                    className="flex items-center gap-1.5 px-1.5 py-0.5 rounded bg-black/55 border border-white/15 w-28 sm:w-40"
                   >
                     <span
                       className="text-[9px] font-black px-1 rounded text-slate-950 shrink-0"
@@ -3901,27 +4144,49 @@ export function BattleArena({
           )}
         </div>
 
-        {/* Top-Right Controls: Mute + Yellow Pause || + Endless Cash-Out */}
-        <div className="absolute top-2.5 right-3 sm:top-3.5 sm:right-4 z-10 flex items-center gap-2">
+        {/* Top-Right Controls: Endless Cash-Out + Fullscreen + Mute + Pause */}
+        <div className="absolute top-2 right-2.5 sm:top-3 sm:right-3.5 z-10 flex items-center gap-1.5 sm:gap-2">
           {mode === 'ENDLESS' && (
             <button
+              type="button"
               onClick={() => actionsRef.current?.cashOutEndless()}
-              className="px-2.5 py-1 text-[11px] sm:text-xs font-extrabold bg-amber-400 hover:bg-amber-300 text-slate-950 rounded-lg border-2 border-black shadow cursor-pointer"
+              className={`px-2.5 font-extrabold bg-amber-400 hover:bg-amber-300 text-slate-950 rounded-lg border-2 border-black shadow cursor-pointer whitespace-nowrap ${
+                isTouchMode ? 'h-9 text-[11px]' : 'py-1 text-[11px] sm:text-xs'
+              }`}
               title="Kết thúc đấu trường và mang toàn bộ vàng về nâng cấp"
             >
               RÚT LUI
             </button>
           )}
+          {canFullscreen && (
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              className={`rounded-lg bg-black/50 hover:bg-black/70 border border-white/25 text-white flex items-center justify-center transition-colors cursor-pointer ${
+                isTouchMode ? 'w-9 h-9' : 'w-8 h-8'
+              }`}
+              aria-label={isFullscreen ? 'Thoát toàn màn hình' : 'Toàn màn hình'}
+              title={isFullscreen ? 'Thoát toàn màn hình' : 'Toàn màn hình'}
+            >
+              {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+            </button>
+          )}
           <button
+            type="button"
             onClick={onToggleMute}
-            className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-black/45 hover:bg-black/65 border border-white/25 text-white flex items-center justify-center transition-colors cursor-pointer"
+            className={`rounded-lg bg-black/50 hover:bg-black/70 border border-white/25 text-white flex items-center justify-center transition-colors cursor-pointer ${
+              isTouchMode ? 'w-9 h-9' : 'w-8 h-8'
+            }`}
             aria-label={saveData.muted ? 'Bật âm thanh' : 'Tắt âm thanh'}
           >
-            {saveData.muted ? <VolumeX className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> : <Volume2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />}
+            {saveData.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
           </button>
           <button
+            type="button"
             onClick={() => setPaused((p) => !p)}
-            className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg overflow-hidden active:scale-95 transition-transform cursor-pointer flex items-center justify-center"
+            className={`rounded-lg overflow-hidden active:scale-95 transition-transform cursor-pointer flex items-center justify-center ${
+              isTouchMode ? 'w-10 h-10' : 'w-8 h-8 sm:w-9 sm:h-9'
+            }`}
             aria-label={paused ? 'Tiếp tục' : 'Tạm dừng'}
             title={paused ? 'Tiếp tục [P]' : 'Tạm dừng [P]'}
           >
@@ -3939,9 +4204,9 @@ export function BattleArena({
           </button>
         </div>
 
-        {/* Active Buffs / Debuffs right below top-right (like video "DECREASED ATT SPEED") */}
+        {/* Active Buffs / Debuffs right below top-right */}
         {(hud.buffs.length > 0 || hud.priestCount > 0) && (
-          <div className="absolute top-12 right-3 sm:top-14 sm:right-4 z-10 flex flex-col items-end gap-1 pointer-events-none">
+          <div className="absolute top-12 sm:top-14 right-2.5 sm:right-3.5 z-10 flex flex-col items-end gap-1 pointer-events-none">
             {hud.buffs.map((b) => (
               <div
                 key={b.type}
@@ -3964,9 +4229,9 @@ export function BattleArena({
 
         {/* Brief Stage / Surge Banner */}
         {hud.bannerText && (
-          <div className="absolute top-3 sm:top-4 left-1/2 -translate-x-1/2 pointer-events-none z-10">
+          <div className="absolute top-2.5 sm:top-4 left-1/2 -translate-x-1/2 pointer-events-none z-10 max-w-[60%]">
             <div
-              className={`px-3.5 py-1 rounded-full border text-[11px] sm:text-xs font-display tracking-wide font-extrabold shadow-lg whitespace-nowrap ${
+              className={`px-3 py-1 rounded-full border text-[10px] sm:text-xs font-display tracking-wide font-extrabold shadow-lg truncate ${
                 hud.bannerTone === 'danger'
                   ? 'bg-rose-950/90 border-rose-400 text-rose-200'
                   : 'bg-black/65 border-amber-400/75 text-amber-300'
@@ -3977,10 +4242,14 @@ export function BattleArena({
           </div>
         )}
 
-        {/* Bottom-Center Kill Counter directly on the dirt path (video: "0 / 16", "4 / 20") */}
-        <div className="absolute bottom-2.5 sm:bottom-3.5 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1 pointer-events-none">
+        {/* Bottom-Center Kill Counter (lifts cleanly above compact skill bar on desktop) */}
+        <div
+          className={`absolute left-1/2 -translate-x-1/2 z-10 flex items-center gap-1 pointer-events-none ${
+            isTouchMode ? (isTouchPortrait ? 'bottom-1.5' : 'bottom-2.5') : 'bottom-20'
+          }`}
+        >
           <span
-            className="font-display text-lg sm:text-2xl font-black text-white tracking-wide"
+            className="font-display text-base sm:text-2xl font-black text-white tracking-wide tabular-nums"
             style={{
               textShadow:
                 '0 2px 0 #000, -1.5px -1.5px 0 #000, 1.5px -1.5px 0 #000, -1.5px 1.5px 0 #000, 1.5px 1.5px 0 #000',
@@ -3990,175 +4259,116 @@ export function BattleArena({
           </span>
         </div>
 
-        {/* Bottom-Left Translucent Circular Virtual Joystick with glossy Red Knob (matches video!) */}
-        <div
-          ref={joyPadRef}
-          onPointerDown={(e) => {
-            joyActivePointerRef.current = e.pointerId;
-            e.currentTarget.setPointerCapture(e.pointerId);
-            updateJoystick(e.clientX, e.clientY);
-          }}
-          onPointerMove={(e) => {
-            if (joyActivePointerRef.current !== e.pointerId) return;
-            updateJoystick(e.clientX, e.clientY);
-          }}
-          onPointerUp={(e) => {
-            if (joyActivePointerRef.current !== e.pointerId) return;
-            resetJoystick();
-          }}
-          onPointerCancel={resetJoystick}
-          className="absolute bottom-3 left-3 sm:bottom-5 sm:left-5 z-10 w-20 h-20 sm:w-28 sm:h-28 md:w-32 md:h-32 touch-none flex items-center justify-center cursor-pointer"
-          aria-label="Cần điều khiển di chuyển"
-        >
-          <img
-            src={GAME_ASSETS.btnPadBg}
-            alt=""
-            className="absolute inset-0 w-full h-full object-contain opacity-65 pointer-events-none"
-          />
-          <img
-            ref={joyKnobRef}
-            src={GAME_ASSETS.btnRed}
-            alt=""
-            className="relative w-9 h-9 sm:w-12 sm:h-12 md:w-14 md:h-14 object-contain drop-shadow-[0_3px_4px_rgba(0,0,0,0.75)] pointer-events-none transition-transform duration-75"
-          />
-        </div>
-
-        {/* Bottom-Right Floating Arcade Action Cluster: Weapon Skills [Q]/[E] + Character Dash [K] + Attack [J] */}
-        <div className="absolute bottom-3 right-3 sm:bottom-5 sm:right-5 z-10 flex flex-col items-end gap-1.5 sm:gap-2">
-          {/* Active weapon-swap indicator pill (only shown while swapped) */}
-          {hud.activeWeapon !== 'default' && (
-            <div className="px-2.5 py-0.5 rounded-full bg-slate-950/85 border border-amber-400/75 text-[10px] font-extrabold text-amber-300 tracking-wide shadow">
-              {WEAPON_SWAPS[hud.activeWeapon].shortName.toUpperCase()} · {hud.activeWeaponTimer.toFixed(1)}s
+        {/* Landscape Touch Overlay Controls (only on touch devices in landscape) */}
+        {isTouchMode && !isTouchPortrait && (
+          <>
+            <div className="absolute bottom-3 left-3 sm:bottom-4 sm:left-4 z-10">
+              {renderJoystick('w-28 h-28 sm:w-32 sm:h-32 md:w-36 md:h-36', 'w-12 h-12 sm:w-14 sm:h-14 md:w-16 md:h-16')}
             </div>
-          )}
 
-          {/* Primary circular button row: [E] Weapon Skill 2 · [Q] Weapon Skill 1 · [K] Dash · [J] Attack */}
-          <div className="flex items-end gap-2 sm:gap-3">
-            {/* Weapon Skill 2 [E] (only shown when equipped weapon has 2 skills) */}
-            {skill2Def && (
-              <button
-                onClick={() => actionsRef.current?.skill2()}
-                disabled={hud.skill2Cd > 0}
-                className="relative w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center active:scale-90 transition-transform disabled:opacity-60 cursor-pointer"
-                title={`${skill2Def.name} [E] — ${skill2Def.description}`}
-              >
-                {skill2Def.isSwap && hud.activeWeapon === skill2Def.swapTarget && (
-                  <img
-                    src={GAME_ASSETS.slotGlowSquare}
-                    alt=""
-                    className="absolute -inset-1 w-[calc(100%+8px)] h-[calc(100%+8px)] object-fill pointer-events-none animate-pulse"
-                  />
-                )}
-                <img
-                  src={skill2Def.btnBgUrl}
-                  alt={skill2Def.name}
-                  className="absolute inset-0 w-full h-full object-contain pointer-events-none"
-                />
-                <img
-                  src={skill2Def.iconUrl}
-                  alt=""
-                  className="relative z-10 w-5 h-5 sm:w-7 sm:h-7 object-contain mix-blend-screen pointer-events-none"
-                />
-                {hud.skill2Cd > 0 && (
-                  <span className="absolute inset-0.5 rounded-full bg-black/70 flex items-center justify-center z-20 font-mono-num text-[10px] sm:text-xs font-black text-sky-300">
-                    {hud.skill2Cd.toFixed(0)}
-                  </span>
-                )}
-                <span
-                  className="absolute -bottom-1 right-0 z-20 text-[9px] font-black text-amber-200 leading-none"
-                  style={{ textShadow: '0 1px 0 #000, -1px 0 0 #000, 1px 0 0 #000, 0 -1px 0 #000' }}
-                >
-                  E
-                </span>
-              </button>
-            )}
+            <div className="absolute bottom-3 right-3 sm:bottom-4 sm:right-4 z-10 flex flex-col items-end gap-1.5 sm:gap-2">
+              {activeSwapBadge}
+              <div className="flex items-end gap-2 sm:gap-3">
+                {renderSkill2Btn('w-12 h-12 sm:w-14 sm:h-14 md:w-[60px] md:h-[60px]', 'w-6 h-6 sm:w-7 sm:h-7 md:w-8 md:h-8')}
+                {renderSkill1Btn('w-13 h-13 sm:w-16 sm:h-16 md:w-[68px] md:h-[68px]', 'w-6 h-6 sm:w-8 sm:h-8 md:w-9 md:h-9')}
+                {renderDodgeBtn('w-12 h-12 sm:w-14 sm:h-14 md:w-16 md:h-16', 'w-6 h-6 sm:w-7 sm:h-7 md:w-8 md:h-8')}
+                {renderAttackBtn('w-16 h-16 sm:w-20 sm:h-20 md:w-24 md:h-24')}
+              </div>
+            </div>
+          </>
+        )}
 
-            {/* Weapon Skill 1 [Q] */}
-            {skill1Def && (
-              <button
-                onClick={() => actionsRef.current?.skill1()}
-                disabled={hud.skill1Cd > 0}
-                className="relative w-11 h-11 sm:w-14 sm:h-14 md:w-16 md:h-16 rounded-full flex items-center justify-center active:scale-90 transition-transform disabled:opacity-60 cursor-pointer"
-                title={`${skill1Def.name} [Q] — ${skill1Def.description}`}
-              >
-                {skill1Def.isSwap && hud.activeWeapon === skill1Def.swapTarget && (
-                  <img
-                    src={GAME_ASSETS.slotGlowSquare}
-                    alt=""
-                    className="absolute -inset-1 w-[calc(100%+8px)] h-[calc(100%+8px)] object-fill pointer-events-none animate-pulse"
-                  />
-                )}
-                <img
-                  src={skill1Def.btnBgUrl}
-                  alt={skill1Def.name}
-                  className="absolute inset-0 w-full h-full object-contain drop-shadow-[0_3px_4px_rgba(0,0,0,0.75)] pointer-events-none"
-                />
-                <img
-                  src={skill1Def.iconUrl}
-                  alt=""
-                  className="relative z-10 w-6 h-6 sm:w-8 sm:h-8 object-contain mix-blend-screen pointer-events-none"
-                />
-                {hud.skill1Cd > 0 && (
-                  <span className="absolute inset-1 rounded-full bg-black/70 flex items-center justify-center z-20 font-mono-num text-xs font-black text-amber-300">
-                    {hud.skill1Cd.toFixed(1)}
-                  </span>
-                )}
-                <span
-                  className="absolute -bottom-1 right-0 z-20 text-[9px] font-black text-amber-200 leading-none"
-                  style={{ textShadow: '0 1px 0 #000, -1px 0 0 #000, 1px 0 0 #000, 0 -1px 0 #000' }}
-                >
-                  Q
-                </span>
-              </button>
-            )}
-
-            {/* Red Dodge Button [K] */}
-            <button
-              onClick={() => actionsRef.current?.dodge()}
-              disabled={hud.dodgeCd > 0}
-              className="relative w-11 h-11 sm:w-13 sm:h-13 rounded-full flex items-center justify-center active:scale-90 transition-transform disabled:opacity-55 cursor-pointer"
-              title="Né đòn [K / Shift]"
-            >
-              <img
-                src={GAME_ASSETS.btnCircleRed}
-                alt="Né"
-                className="absolute inset-0 w-full h-full object-contain drop-shadow-[0_3px_4px_rgba(0,0,0,0.75)] pointer-events-none"
-              />
-              <img
-                src={GAME_ASSETS.iconDashSword}
-                alt=""
-                className="relative z-10 w-6 h-6 sm:w-7 sm:h-7 object-contain mix-blend-screen pointer-events-none"
-              />
-              {hud.dodgeCd > 0 && (
-                <span className="absolute inset-0.5 rounded-full bg-black/65 flex items-center justify-center z-20 font-mono-num text-[10px] font-black text-white">
-                  {hud.dodgeCd.toFixed(1)}
-                </span>
+        {/* Desktop Compact Skill & Keybind Bar (hides joystick and big touch buttons) */}
+        {!isTouchMode && (
+          <div className="absolute bottom-2 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center gap-1 pointer-events-none">
+            {activeSwapBadge}
+            <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-black/60 border border-white/15 backdrop-blur-xs shadow-lg">
+              {skill1Def && (
+                <div className="relative flex items-center gap-1.5 pr-2 border-r border-white/15">
+                  <div
+                    className={`relative w-8 h-8 rounded-lg flex items-center justify-center border ${
+                      skill1Def.isSwap && hud.activeWeapon === skill1Def.swapTarget
+                        ? 'border-amber-400 bg-amber-500/20'
+                        : 'border-white/20 bg-slate-900/80'
+                    }`}
+                  >
+                    <img
+                      src={skill1Def.iconUrl}
+                      alt=""
+                      className="w-6 h-6 object-contain mix-blend-screen"
+                    />
+                    {hud.skill1Cd > 0 && (
+                      <span className="absolute inset-0 rounded-lg bg-black/75 flex items-center justify-center font-mono-num text-[11px] font-black text-amber-300">
+                        {hud.skill1Cd.toFixed(1)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="leading-tight">
+                    <div className="font-mono-num text-[11px] font-black text-amber-300">Q</div>
+                    <div className="text-[10px] text-slate-300 max-w-[78px] truncate">{skill1Def.name}</div>
+                  </div>
+                </div>
               )}
-            </button>
 
-            {/* Big Glossy Yellow Attack Button [J / Space] (turns Blue when Blue Strike 100%!) */}
-            <div className="relative">
-              {mode === 'TOURNAMENT' && stage === 1 && hud.kills === 0 && hud.elapsedSec < 5 && (
-                <img
-                  src={GAME_ASSETS.iconTapHint}
-                  alt="TAP"
-                  className="absolute -top-7 left-1/2 -translate-x-1/2 h-6 sm:h-7 w-auto object-contain pointer-events-none animate-bounce z-30 drop-shadow"
-                />
+              {skill2Def && (
+                <div className="relative flex items-center gap-1.5 pr-2 border-r border-white/15">
+                  <div
+                    className={`relative w-8 h-8 rounded-lg flex items-center justify-center border ${
+                      skill2Def.isSwap && hud.activeWeapon === skill2Def.swapTarget
+                        ? 'border-sky-400 bg-sky-500/20'
+                        : 'border-white/20 bg-slate-900/80'
+                    }`}
+                  >
+                    <img
+                      src={skill2Def.iconUrl}
+                      alt=""
+                      className="w-6 h-6 object-contain mix-blend-screen"
+                    />
+                    {hud.skill2Cd > 0 && (
+                      <span className="absolute inset-0 rounded-lg bg-black/75 flex items-center justify-center font-mono-num text-[11px] font-black text-sky-300">
+                        {hud.skill2Cd.toFixed(0)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="leading-tight">
+                    <div className="font-mono-num text-[11px] font-black text-sky-300">E</div>
+                    <div className="text-[10px] text-slate-300 max-w-[78px] truncate">{skill2Def.name}</div>
+                  </div>
+                </div>
               )}
-              <button
-                onClick={() => actionsRef.current?.attack()}
-                className="relative w-14 h-14 sm:w-[72px] sm:h-[72px] md:w-20 md:h-20 rounded-full flex items-center justify-center active:scale-90 transition-transform cursor-pointer"
-                title="Đánh thường [J / Space]"
-              >
-                <img
-                  src={GAME_ASSETS.btnAttackYellow}
-                  alt="Đánh"
-                  className="absolute inset-0 w-full h-full object-contain drop-shadow-[0_4px_6px_rgba(0,0,0,0.8)] pointer-events-none"
-                />
-              </button>
+
+              <div className="relative flex items-center gap-1.5">
+                <div className="relative w-8 h-8 rounded-lg flex items-center justify-center border border-white/20 bg-rose-950/60">
+                  <img
+                    src={GAME_ASSETS.iconDashSword}
+                    alt=""
+                    className="w-5 h-5 object-contain mix-blend-screen"
+                  />
+                  {hud.dodgeCd > 0 && (
+                    <span className="absolute inset-0 rounded-lg bg-black/75 flex items-center justify-center font-mono-num text-[11px] font-black text-white">
+                      {hud.dodgeCd.toFixed(1)}
+                    </span>
+                  )}
+                </div>
+                <div className="leading-tight">
+                  <div className="font-mono-num text-[11px] font-black text-rose-300">K</div>
+                  <div className="text-[10px] text-slate-300">Né đòn</div>
+                </div>
+              </div>
+            </div>
+
+            <div className="hidden sm:flex px-2.5 py-0.5 rounded bg-black/45 text-[10px] text-slate-200/80 whitespace-nowrap items-center gap-1.5">
+              {gamepadConnected ? (
+                <span className="inline-flex items-center gap-1.5">
+                  <Gamepad2 className="w-3 h-3 text-emerald-400 shrink-0" />
+                  <span>LS/D-Pad di chuyển · A/RT đánh · B/RB né · Y/LB kỹ năng 1 · LT kỹ năng 2 · Start tạm dừng</span>
+                </span>
+              ) : (
+                <span>WASD/↑↓←→ di chuyển · J/Space đánh · K/Shift né · Q/E kỹ năng · Z/X/C đổi vũ khí · P tạm dừng</span>
+              )}
             </div>
           </div>
-        </div>
+        )}
 
         {/* Authentic READY / GO! Match Intro Overlay */}
         {hud.introPhase && !paused && (
@@ -4174,7 +4384,7 @@ export function BattleArena({
               <img
                 src={hud.introPhase === 'ready' ? GAME_ASSETS.labelReady : GAME_ASSETS.labelGo}
                 alt={hud.introPhase === 'ready' ? 'READY' : 'GO!'}
-                className="relative h-14 sm:h-20 w-auto object-contain drop-shadow-[0_6px_14px_rgba(0,0,0,0.9)] animate-pulse"
+                className="relative h-12 sm:h-20 w-auto object-contain drop-shadow-[0_6px_14px_rgba(0,0,0,0.9)] animate-pulse"
               />
             </div>
           </div>
@@ -4200,9 +4410,13 @@ export function BattleArena({
           </div>
         )}
 
-        {/* Pause Overlay using authentic bg_15 + RESUME / GIVE UP sprites */}
+        {/* Pause Overlay (inside arena frame when landscape/desktop, fixed fullscreen in portrait) */}
         {paused && (
-          <div className="absolute inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 z-30">
+          <div
+            className={`${
+              isTouchPortrait ? 'fixed' : 'absolute'
+            } inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 z-30`}
+          >
             <div className="relative w-full max-w-[340px] aspect-[320/240] select-none">
               <img
                 src={GAME_ASSETS.blueBoxFrame}
@@ -4220,6 +4434,7 @@ export function BattleArena({
                 </div>
                 <div className="flex flex-col items-center gap-2.5 w-full pb-1">
                   <button
+                    type="button"
                     onClick={() => {
                       sound.dodge();
                       setPaused(false);
@@ -4234,6 +4449,7 @@ export function BattleArena({
                     />
                   </button>
                   <button
+                    type="button"
                     onClick={() => {
                       sound.dodge();
                       handleRestart();
@@ -4254,24 +4470,41 @@ export function BattleArena({
         )}
       </div>
 
-      {/* Subtle single-line keyboard / gamepad legend below the arcade canvas */}
-      <div className="w-full max-w-[1040px] mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 px-2">
-        {gamepadConnected ? (
-          <span className="inline-flex flex-wrap items-center gap-1.5">
-            <Gamepad2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            <span>
-              <strong className="text-slate-300">LS/D-Pad</strong> di chuyển · <strong className="text-amber-300/90">A/X/RT</strong> đánh · <strong className="text-rose-300/90">B/RB</strong> né · <strong className="text-sky-300/90">Y/LB</strong> kỹ năng 1 · <strong className="text-sky-300/90">LT</strong> kỹ năng 2 · <strong className="text-slate-300">Start</strong> tạm dừng
+      {/* Dedicated Portrait Touch Thumb-Deck (separate from the 16:9 arena so hands never cover gameplay) */}
+      {isTouchPortrait && (
+        <div className="flex-1 min-h-0 w-full bg-gradient-to-b from-[#0b1019] via-[#0d1421] to-[#070a10] flex flex-col items-center justify-between px-3 py-3 sm:px-6 sm:py-5 touch-none">
+          <div className="w-full max-w-[540px] flex items-center justify-between gap-2 min-h-[24px]">
+            <span className="text-[11px] font-medium text-slate-400">
+              {mode === 'TOURNAMENT' ? `Màn ${stage}` : `Wave ${hud.endlessWave}`} · Hạ {hud.kills}
+              {mode === 'TOURNAMENT' ? `/${hud.totalEnemies}` : ''}
             </span>
-          </span>
-        ) : (
-          <span>
-            <strong className="text-slate-300">WASD/↑↓←→</strong> di chuyển · <strong className="text-amber-300/90">J/Space</strong> đánh · <strong className="text-rose-300/90">K/Shift</strong> né · <strong className="text-sky-300/90">Z/X/C</strong> đổi vũ khí · <strong className="text-slate-300">Q/E</strong> kỹ năng · <strong className="text-slate-300">P</strong> tạm dừng
-          </span>
-        )}
-        <span className="font-mono-num text-slate-400">
-          {mode === 'ENDLESS' ? 'ARENA' : `STAGE ${stage}`} · {stats.weapon.name}
-        </span>
-      </div>
+            {activeSwapBadge}
+          </div>
+
+          <div className="w-full max-w-[540px] flex-1 flex items-center justify-between gap-3 py-2">
+            <div className="flex items-center justify-center pl-1">
+              {renderJoystick('w-32 h-32 min-[400px]:w-36 min-[400px]:h-36', 'w-14 h-14 min-[400px]:w-16 min-[400px]:h-16')}
+            </div>
+
+            <div className="flex flex-col items-end justify-center gap-3 pr-1">
+              {(skill1Def || skill2Def) && (
+                <div className="flex items-center gap-3">
+                  {renderSkill2Btn('w-14 h-14 min-[400px]:w-[60px] min-[400px]:h-[60px]', 'w-7 h-7 min-[400px]:w-8 min-[400px]:h-8')}
+                  {renderSkill1Btn('w-15 h-15 min-[400px]:w-[68px] min-[400px]:h-[68px]', 'w-8 h-8 min-[400px]:w-9 min-[400px]:h-9')}
+                </div>
+              )}
+              <div className="flex items-end gap-3">
+                {renderDodgeBtn('w-14 h-14 min-[400px]:w-16 min-[400px]:h-16', 'w-7 h-7 min-[400px]:w-8 min-[400px]:h-8')}
+                {renderAttackBtn('w-[76px] h-[76px] min-[400px]:w-[86px] min-[400px]:h-[86px]')}
+              </div>
+            </div>
+          </div>
+
+          <div className="text-[10px] text-slate-500 text-center">
+            Xoay ngang điện thoại để mở rộng toàn màn hình
+          </div>
+        </div>
+      )}
     </div>
   );
 }
